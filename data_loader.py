@@ -1,0 +1,169 @@
+"""Data loader for HexBox-compatible ARAM datasets (augments, presets, matchup, benchmarks, insights)."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+DEFAULT_HEXBOX_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "HexBox" / "data"
+
+
+@dataclass
+class HexDataset:
+    """Container for parsed ARAM augments, champions, presets, matchups, and benchmarks."""
+
+    data_dir: Path
+    patch: str = "unknown"
+    augments: dict[str, dict[str, Any]] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
+    champions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    hero_name_to_id: dict[str, str] = field(default_factory=dict)
+    stage_shifts: dict[tuple[str, int], float] = field(default_factory=dict)
+    formula_items: dict[str, dict[str, Any]] = field(default_factory=dict)
+    skill_orders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    resolution_presets: dict[tuple[int, int], list[tuple[int, int, int, int]]] = field(default_factory=dict)
+    hero_damage_profile: dict[str, dict[str, float]] = field(default_factory=dict)
+    matchup_deltas: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)
+    postgame_benchmarks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    benchmark_quantiles: list[float] = field(default_factory=list)
+    hero_insight_urls: dict[str, str] = field(default_factory=dict)
+    augment_insight_urls: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def augment_names(self) -> list[str]:
+        return list(self.augments.keys())
+
+    @property
+    def champion_names(self) -> list[str]:
+        return list(self.champions.keys())
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def resolve_data_dir(custom_dir: str | Path | None = None) -> Path:
+    """Prefer explicit dir, then local HexBox/data, then project sample_data."""
+    candidates = []
+    if custom_dir:
+        candidates.append(Path(custom_dir))
+    local_sample = Path(__file__).resolve().parent / "sample_data"
+    if DEFAULT_HEXBOX_DATA_DIR.exists():
+        candidates.append(DEFAULT_HEXBOX_DATA_DIR)
+    candidates.append(local_sample)
+
+    for candidate in candidates:
+        if candidate.exists() and (candidate / "augments.json").exists():
+            return candidate
+    raise FileNotFoundError("No valid data directory containing augments.json was found.")
+
+
+def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
+    """Load all HexBox runtime JSON datasets."""
+    data_dir = resolve_data_dir(custom_dir)
+    manifest = _read_json(data_dir / "manifest.json", {})
+    dataset = HexDataset(data_dir=data_dir, patch=str(manifest.get("version", "demo")))
+
+    for row in _read_json(data_dir / "augments.json", []):
+        name = row.get("augment_name") or row.get("normalized_name")
+        if name:
+            dataset.augments[name] = row
+
+    aliases_raw = _read_json(data_dir / "augment_aliases.json", {})
+    if isinstance(aliases_raw, dict):
+        for alias, target in aliases_raw.items():
+            if isinstance(target, str):
+                dataset.aliases[alias] = target
+    elif isinstance(aliases_raw, list):
+        for row in aliases_raw:
+            alias = row.get("alias") or row.get("raw")
+            target = row.get("augment_name") or row.get("target")
+            if alias and target:
+                dataset.aliases[alias] = target
+
+    for row in _read_json(data_dir / "champions.json", []):
+        hero = row.get("hero") or row.get("full_name")
+        if hero:
+            dataset.champions[hero] = row
+
+    stage_data = _read_json(data_dir / "augment_stage_value_v1.json", {})
+    for row in stage_data.get("rows", []):
+        name = row.get("name")
+        stage = row.get("stage")
+        shift = row.get("shift")
+        if name and isinstance(stage, int) and isinstance(shift, (int, float)):
+            dataset.stage_shifts[(name, stage)] = float(shift)
+
+    formula_raw = _read_json(data_dir / "hero_formula_items.json", {})
+    skill_raw = _read_json(data_dir / "hero_skill_orders.json", {}).get("champions", {})
+    for item in formula_raw.get("items", []):
+        hero_name = item.get("heroName")
+        hero_id = str(item.get("heroId", ""))
+        if hero_name:
+            dataset.formula_items[hero_name] = item
+            if hero_id:
+                dataset.hero_name_to_id[hero_name] = hero_id
+                if hero_id in skill_raw:
+                    dataset.skill_orders[hero_name] = skill_raw[hero_id]
+
+    # Resolution presets for exact augment title box coordinates
+    for preset in _read_json(data_dir / "augment_presets.json", []):
+        w = int(preset.get("width", 0))
+        h = int(preset.get("height", 0))
+        rects = preset.get("augment_rects", [])
+        if w > 0 and h > 0 and len(rects) == 3 and (w, h) not in dataset.resolution_presets:
+            dataset.resolution_presets[(w, h)] = [
+                (int(r["x"]), int(r["y"]), int(r["x"] + r["width"]), int(r["y"] + r["height"]))
+                for r in rects
+            ]
+
+    # Augment matchup deltas (physical / magic / balanced enemy comp adjustments)
+    matchup_raw = _read_json(data_dir / "augment_matchup_v1.json", {})
+    for _hid, hinfo in matchup_raw.get("heroDamage", {}).items():
+        hname = hinfo.get("name")
+        if hname:
+            dataset.hero_damage_profile[hname] = {
+                "physical": float(hinfo.get("physical", 0.5)),
+                "magic": float(hinfo.get("magic", 0.5)),
+            }
+    for _hid, hdata in matchup_raw.get("heroes", {}).items():
+        hname = hdata.get("name")
+        if not hname:
+            continue
+        for _aid, ainfo in hdata.get("augments", {}).items():
+            aname = ainfo.get("name")
+            if not aname:
+                continue
+            deltas: dict[str, float] = {}
+            for key in ("physical", "magic", "balanced"):
+                val = ainfo.get(key)
+                if isinstance(val, list) and val:
+                    deltas[key] = float(val[0])
+            if deltas:
+                dataset.matchup_deltas[(hname, aname)] = deltas
+
+    # Postgame per-minute quantile benchmarks
+    bench_raw = _read_json(data_dir / "hero_postgame_benchmarks_v1.json", {})
+    dataset.benchmark_quantiles = [float(q) for q in bench_raw.get("method", {}).get("quantiles", [])]
+    for _hid, binfo in bench_raw.get("heroes", {}).items():
+        hname = binfo.get("name")
+        if hname:
+            dataset.postgame_benchmarks[hname] = binfo
+
+    # Hexdata insight detail URLs
+    insights_raw = _read_json(data_dir / "hexdata_insights.json", {})
+    for h in insights_raw.get("heroes", []):
+        if h.get("name") and h.get("detailUrl"):
+            dataset.hero_insight_urls[h["name"]] = str(h["detailUrl"])
+    for a in insights_raw.get("augments", []):
+        if a.get("name") and a.get("detailUrl"):
+            dataset.augment_insight_urls[a["name"]] = str(a["detailUrl"])
+
+    return dataset

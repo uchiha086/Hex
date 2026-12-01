@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HexBox · 海克斯大乱斗助手</title>
+  <style>
+    :root {
+      --bg-void: #070b14;
+      --bg-panel: rgba(16, 24, 40, 0.92);
+      --bg-card: rgba(22, 33, 54, 0.88);
+      --border-gold: rgba(200, 155, 60, 0.45);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --gold: #c89b3c;
+      --gold-bright: #f0e6d2;
+      --cyan: #0ac8b9;
+      --green: #10b981;
+      --red: #f43f5e;
+      --prismatic: #d946ef;
+      --silver: #94a3b8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(circle at 15% 0%, #162442 0%, var(--bg-void) 60%);
+      color: var(--text);
+      border: 1px solid var(--border-gold);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Title Bar */
+    .titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      background: linear-gradient(90deg, rgba(10, 16, 29, 0.98), rgba(18, 28, 48, 0.98));
+      border-bottom: 1px solid var(--border-gold);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      color: var(--gold-bright);
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: pulse 1.8s infinite;
+    }
+    .pulse-dot.ingame {
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+    .win-actions { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--muted);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .icon-btn:hover { color: var(--gold-bright); border-color: var(--gold); }
+    .icon-btn.close:hover { color: #fff; background: rgba(244, 63, 94, 0.7); border-color: var(--red); }
+
+    /* Mini Capsule Mode */
+    body.mini .main-content { display: none; }
+    body.mini .titlebar { border-bottom: none; height: 100%; }
+
+    .main-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .main-content::-webkit-scrollbar { width: 5px; }
+    .main-content::-webkit-scrollbar-thumb { background: rgba(200, 155, 60, 0.35); border-radius: 4px; }
+
+    /* Control Panel */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .control-row + .control-row { margin-top: 8px; }
+
+    .hero-select-wrap { display: flex; align-items: center; gap: 6px; flex: 1; }
+    select, input[type="text"], input[type="number"] {
+      background: #0b1220;
+      color: var(--gold-bright);
+      border: 1px solid var(--border-gold);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    .pill-group { display: flex; background: #0b1220; border-radius: 7px; padding: 2px; border: 1px solid var(--border-subtle); }
+    .pill {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 4px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .pill.active {
+      background: linear-gradient(135deg, #b48327, #e0b85c);
+      color: #0b1120;
+      font-weight: 700;
+    }
+    .pill.comp-active {
+      background: rgba(10, 200, 185, 0.2);
+      color: var(--cyan);
+      font-weight: 700;
+      border: 1px solid rgba(10, 200, 185, 0.45);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-emerald {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover, .btn-emerald:hover { filter: brightness(1.1); }
+    .toggle-label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
+
+    /* Augment Cards */
+    .cards-list { display: flex; flex-direction: column; gap: 8px; }
+    .aug-card {
+      position: relative;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-left: 4px solid var(--gold);
+      border-radius: 10px;
+      padding: 10px 12px;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .aug-card.rarity-棱彩 { border-left-color: var(--prismatic); }
+    .aug-card.rarity-黄金 { border-left-color: var(--gold); }
+    .aug-card.rarity-白银 { border-left-color: var(--silver); }
+    .aug-card.best {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.95));
+      border-color: rgba(16, 185, 129, 0.55);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.16);
+    }
+    .aug-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .aug-name-wrap { display: flex; align-items: center; gap: 7px; }
+    .best-badge {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #0b1120;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .aug-name { font-size: 14px; font-weight: 700; color: var(--gold-bright); }
+    .aug-score-box { display: flex; align-items: center; gap: 8px; }
+    .aug-score { font-size: 16px; font-weight: 800; color: var(--cyan); }
+    .aug-card.best .aug-score { color: var(--green); }
+    .aug-meta {
+      margin-top: 6px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .tag {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border-subtle);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .pos { color: var(--green); font-weight: 600; }
+    .neg { color: var(--red); font-weight: 600; }
+    .link-btn {
+      background: transparent;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #38bdf8;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 10px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .link-btn:hover { background: rgba(56, 189, 248, 0.15); }
+
+    /* Hero Guide Section */
+    .hero-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .hero-title { font-size: 13px; font-weight: 700; color: var(--gold); }
+    .stat-chips { display: flex; gap: 6px; font-size: 11px; }
+    .items-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; font-size: 11px; }
+    .item-chip {
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(200, 155, 60, 0.3);
+      color: var(--gold-bright);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .skill-seq { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
+    .skill-cell {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .sk-Q { background: rgba(59, 130, 246, 0.25); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.45); }
+    .sk-W { background: rgba(16, 185, 129, 0.25); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); }
+    .sk-E { background: rgba(245, 158, 11, 0.25); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .sk-R { background: rgba(217, 70, 239, 0.28); color: #f0abfc; border: 1px solid rgba(217, 70, 239, 0.55); }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.8;
+      border: 1px dashed var(--border-subtle);
+      border-radius: 10px;
+    }
+
+    .statusbar {
+      padding: 5px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(7, 11, 20, 0.95);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Benchmark Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 360px;
+      background: #0f172a;
+      border: 1px solid var(--gold);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .modal-title { font-size: 14px; font-weight: 700; color: var(--gold-bright); margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+    .field input { width: 100%; }
+    .bar-wrap { margin-top: 8px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+    .bar-track { height: 7px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--green)); }
+  </style>
+</head>
+<body>
+  <div class="titlebar pywebview-drag-region">
+    <div class="brand pywebview-drag-region">
+      <span id="pulseDot" class="pulse-dot"></span>
+      <span id="brandTitle">HEXBOX · 海克斯助手</span>
+    </div>
+    <div class="win-actions">
+      <button class="icon-btn" onclick="openBenchmarkModal()">对局基准</button>
+      <button class="icon-btn" id="miniBtn" onclick="toggleMini()">收起</button>
+      <button class="icon-btn close" onclick="closeApp()">✕</button>
+    </div>
+  </div>
+
+  <div class="main-content">
+    <!-- Controls -->
+    <div class="panel">
+      <div class="control-row">
+        <div class="hero-select-wrap">
+          <span style="font-size:11px;color:var(--muted)">英雄</span>
+          <select id="heroSelect" onchange="updateSetting({hero_name: this.value})"></select>
+        </div>
+        <div class="pill-group" id="stagePills">
+          <button class="pill" data-stage="1" onclick="updateSetting({stage:1})">S1</button>
+          <button class="pill" data-stage="2" onclick="updateSetting({stage:2})">S2</button>
+          <button class="pill" data-stage="3" onclick="updateSetting({stage:3})">S3</button>
+          <button class="pill" data-stage="4" onclick="updateSetting({stage:4})">S4</button>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="pill-group" id="compPills">
+          <button class="pill" data-comp="balanced" onclick="updateSetting({enemy_comp:'balanced'})">均衡</button>
+          <button class="pill" data-comp="physical" onclick="updateSetting({enemy_comp:'physical'})">偏物理AD</button>
+          <button class="pill" data-comp="magic" onclick="updateSetting({enemy_comp:'magic'})">偏魔法AP</button>
+        </div>
+        <div style="display:flex;gap:10px;">
+          <label class="toggle-label"><input type="checkbox" id="autoWatchChk" onchange="updateSetting({auto_watch:this.checked})"/>自动弹窗</label>
+          <label class="toggle-label"><input type="checkbox" id="autoCollapseChk" onchange="updateSetting({auto_collapse:this.checked})"/>自动收起</label>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div style="display:flex;gap:6px;">
+          <button class="btn-primary" onclick="triggerScan('capture')">截屏识别</button>
+          <button class="btn-emerald" onclick="triggerScan('mock')">模拟自动弹窗</button>
+        </div>
+        <span id="enemyPreview" style="font-size:11px;color:var(--cyan);"></span>
+      </div>
+    </div>
+
+    <!-- Augment Cards -->
+    <div id="cardsContainer" class="cards-list">
+      <div class="empty-state">
+        自动监听已就绪 · 对局中自动同步英雄、阶段与敌方阵容<br/>
+        检测到海克斯三选一界面时自动弹窗推荐，也可点击上方【模拟自动弹窗】预览
+      </div>
+    </div>
+
+    <!-- Hero Guide -->
+    <div class="panel">
+      <div class="hero-header">
+        <div class="hero-title" id="heroTitle">-</div>
+        <div class="stat-chips">
+          <span class="tag" id="heroWr">胜率 -</span>
+          <span class="tag" id="heroPr">选取 -</span>
+          <a id="heroInsightLink" class="link-btn" target="_blank" href="#">百科 ↗</a>
+        </div>
+      </div>
+      <div class="items-row" id="starterRow"></div>
+      <div class="items-row" id="coreRow"></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px;" id="skillOrderText"></div>
+      <div class="skill-seq" id="skillSeqGrid"></div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <span id="statusText">初始化中...</span>
+    <span id="patchBadge">v-</span>
+  </div>
+
+  <!-- Postgame Benchmark Modal -->
+  <div class="modal-backdrop" id="benchModal">
+    <div class="modal">
+      <div class="modal-title">
+        <span id="benchTitle">对局表现全服分位</span>
+        <button class="icon-btn close" onclick="closeBenchmarkModal()">✕</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>时长 (分钟)</label><input type="number" id="bMin" value="18"/></div>
+        <div class="field"><label>总输出伤害</label><input type="number" id="bDmg" value="42000"/></div>
+        <div class="field"><label>总承受伤害</label><input type="number" id="bTaken" value="25000"/></div>
+        <div class="field"><label>总治疗量</label><input type="number" id="bHeal" value="4500"/></div>
+      </div>
+      <button class="btn-primary" style="width:100%" onclick="calcBenchmark()">计算全服排名</button>
+      <div id="benchResult" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentState = null;
+    let isMini = false;
+
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/state');
+        const data = await res.json();
+        renderState(data);
+      } catch (e) {}
+    }
+
+    async function updateSetting(patch) {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(patch),
+      });
+      renderState(await res.json());
+    }
+
+    async function triggerScan(mode) {
+      document.getElementById('statusText').textContent = mode === 'mock' ? '正在模拟自动识别...' : '正在截屏识别...';
+      if (mode === 'mock' && window.pywebview && !isMini) {
+        toggleMini();
+      }
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({mode}),
+      });
+      renderState(await res.json());
+    }
+
+    function renderState(s) {
+      currentState = s;
+      const dot = document.getElementById('pulseDot');
+      dot.className = s.in_game ? 'pulse-dot ingame' : 'pulse-dot';
+      document.getElementById('brandTitle').textContent = isMini ? `HEXBOX · ${s.hero_name}` : (s.in_game ? 'HEXBOX · 对局同步中' : 'HEXBOX · 自动监听');
+
+      const sel = document.getElementById('heroSelect');
+      if (sel.options.length === 0 && s.champions) {
+        s.champions.forEach(name => {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          sel.appendChild(opt);
+        });
+      }
+      if (sel.value !== s.hero_name) sel.value = s.hero_name;
+
+      document.querySelectorAll('#stagePills .pill').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.stage) === s.stage);
+      });
+      document.querySelectorAll('#compPills .pill').forEach(btn => {
+        btn.classList.toggle('comp-active', btn.dataset.comp === s.enemy_comp);
+      });
+
+      document.getElementById('autoWatchChk').checked = s.auto_watch;
+      document.getElementById('autoCollapseChk').checked = s.auto_collapse;
+      document.getElementById('enemyPreview').textContent = s.enemy_champions && s.enemy_champions.length ? `敌方: ${s.enemy_champions.slice(0,3).join('/')}...` : '';
+      document.getElementById('statusText').textContent = s.status_text;
+      document.getElementById('patchBadge').textContent = `Patch ${s.patch}`;
+
+      renderCards(s.recommendations || []);
+      renderHeroGuide(s.hero_guide);
+    }
+
+    function renderCards(recs) {
+      const box = document.getElementById('cardsContainer');
+      if (!recs.length) return;
+      box.innerHTML = recs.map(r => {
+        const shiftPct = (r.stage_shift * 100).toFixed(2);
+        const matchPct = (r.matchup_delta * 100).toFixed(2);
+        const shiftCls = r.stage_shift >= 0 ? 'pos' : 'neg';
+        const matchCls = r.matchup_delta >= 0 ? 'pos' : 'neg';
+        const link = r.insight_url ? `<a class="link-btn" target="_blank" href="${r.insight_url}">百科 ↗</a>` : '';
+        return `
+          <div class="aug-card rarity-${r.rarity} ${r.is_best ? 'best' : ''}">
+            <div class="aug-top">
+              <div class="aug-name-wrap">
+                ${r.is_best ? '<span class="best-badge">★ 推荐首选</span>' : ''}
+                <span class="aug-name">${r.augment_name}</span>
+              </div>
+              <div class="aug-score-box">
+                ${link}
+                <span class="aug-score">${r.score.toFixed(1)}</span>
+              </div>
+            </div>
+            <div class="aug-meta">
+              <span class="tag">${r.rarity}</span>
+              <span class="tag">T${r.tier}</span>
+              <span>阶段偏移 <b class="${shiftCls}">${r.stage_shift >= 0 ? '+' : ''}${shiftPct}%</b></span>
+              <span>阵容克制 <b class="${matchCls}">${r.matchup_delta >= 0 ? '+' : ''}${matchPct}%</b></span>
+              <span>OCR ${r.match_confidence.toFixed(0)}%</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderHeroGuide(g) {
+      if (!g) return;
+      document.getElementById('heroTitle').textContent = g.hero_name;
+      document.getElementById('heroWr').textContent = g.win_rate != null ? `胜率 ${(g.win_rate * 100).toFixed(1)}%` : '胜率 -';
+      document.getElementById('heroPr').textContent = g.pick_rate != null ? `选取 ${(g.pick_rate * 100).toFixed(1)}%` : '选取 -';
+      const link = document.getElementById('heroInsightLink');
+      link.href = g.insight_url || '#';
+      link.style.display = g.insight_url ? 'inline-block' : 'none';
+
+      document.getElementById('starterRow').innerHTML = `<span style="color:var(--muted)">出门:</span>` +
+        (g.starter_items || []).map(i => `<span class="item-chip">${i}</span>`).join('');
+      document.getElementById('coreRow').innerHTML = `<span style="color:var(--muted)">核心:</span>` +
+        (g.core_items || []).map(i => `<span class="item-chip">${i}</span>`).join('<span style="color:var(--gold)">→</span>');
+
+      document.getElementById('skillOrderText').textContent = `加点推荐：主副 ${g.skill_order}`;
+      const seq = (g.skill_seq || '').split('');
+      document.getElementById('skillSeqGrid').innerHTML = seq.map(ch => `<div class="skill-cell sk-${ch}">${ch}</div>`).join('');
+    }
+
+    function toggleMini() {
+      isMini = !isMini;
+      document.body.classList.toggle('mini', isMini);
+      document.getElementById('miniBtn').textContent = isMini ? '展开' : '收起';
+      if (window.pywebview && window.pywebview.api) {
+        window.pywebview.api.set_mini(isMini);
+      }
+      if (currentState) renderState(currentState);
+    }
+
+    function setPopupState(expand) {
+      isMini = !expand;
+      document.body.classList.toggle('mini', isMini);
+      document.getElementById('miniBtn').textContent = isMini ? '展开' : '收起';
+      if (currentState) renderState(currentState);
+    }
+
+    function closeApp() {
+      if (window.pywebview && window.pywebview.api) {
+        window.pywebview.api.close_app();
+      } else {
+        window.close();
+      }
+    }
+
+    function openBenchmarkModal() {
+      document.getElementById('benchTitle').textContent = `${currentState ? currentState.hero_name : ''} · 全服表现分位`;
+      document.getElementById('benchModal').classList.add('open');
+      calcBenchmark();
+    }
+    function closeBenchmarkModal() {
+      document.getElementById('benchModal').classList.remove('open');
+    }
+    async function calcBenchmark() {
+      const res = await fetch('/api/benchmark', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          hero_name: currentState ? currentState.hero_name : '',
+          minutes: Number(document.getElementById('bMin').value),
+          damage: Number(document.getElementById('bDmg').value),
+          taken: Number(document.getElementById('bTaken').value),
+          heal: Number(document.getElementById('bHeal').value),
+        }),
+      });
+      const d = await res.json();
+      const el = document.getElementById('benchResult');
+      if (d.error) { el.innerHTML = `<div style="color:var(--red);font-size:12px">${d.error}</div>`; return; }
+      const bars = [
+        ['分均输出', d.dmg_per_min, d.dmg_percentile],
+        ['分均承伤', d.taken_per_min, d.taken_percentile],
+        ['分均治疗', d.heal_per_min, d.heal_percentile],
+      ];
+      el.innerHTML = `<div style="font-size:11px;color:var(--muted);margin-bottom:6px">全服样本: ${d.games.toLocaleString()} 场</div>` +
+        bars.map(([lbl, val, pct]) => `
+          <div class="bar-wrap">
+            <div class="bar-head"><span>${lbl}: <b>${val}</b></span><span style="color:var(--green)">超越 ${pct ?? '-'}% 玩家</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct || 0}%"></div></div>
+          </div>`).join('');
+    }
+
+    fetchState();
+    setInterval(fetchState, 1200);
+  </script>
+</body>
+</html>
