@@ -235,9 +235,10 @@ class HexCardOverlay:
                 y1 = oy + int(box["y1"] * sy)
                 card_w = max(215, min(310, x2 - x1))
                 badge_w = card_w
-                badge_h = 56
+                badge_h = 54
                 pos_x = x1 + max(0, ((x2 - x1) - badge_w) // 2)
-                pos_y = max(6, y1 + 6)
+                # Place badge just above the OCR title/card box so subsequent screenshots never occlude the title.
+                pos_y = (y1 - badge_h - 6) if y1 >= oy + badge_h + 10 else max(6, y1 + 4)
 
                 win = tk.Toplevel(root)
                 win.overrideredirect(True)

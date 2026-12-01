@@ -328,13 +328,19 @@ def _watcher_loop() -> None:
             else:
                 STATE.hit_streak = 0
                 if STATE.last_signature is not None:
-                    STATE.miss_streak += 1
-                    if auto_collapse and STATE.miss_streak >= 3:
-                        STATE.last_signature = None
-                        if STATE.overlay_callback:
-                            STATE.overlay_callback([], [], img.size, origin, bound_to_game, None)
-                        if STATE.popup_callback:
-                            STATE.popup_callback(False)
+                    # If at least 1 card from the active offer is still visible, keep badges steady (no flicker).
+                    active_names = set(STATE.last_signature)
+                    still_visible = any(m["augment_name"] in active_names for m in matched)
+                    if still_visible:
+                        STATE.miss_streak = 0
+                    else:
+                        STATE.miss_streak += 1
+                        if auto_collapse and STATE.miss_streak >= 3:
+                            STATE.last_signature = None
+                            if STATE.overlay_callback:
+                                STATE.overlay_callback([], [], img.size, origin, bound_to_game, None)
+                            if STATE.popup_callback:
+                                STATE.popup_callback(False)
         except Exception:
             pass
 
