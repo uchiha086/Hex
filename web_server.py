@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
 import threading
 import time
+import urllib.request
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
@@ -13,13 +17,19 @@ import uvicorn
 from PIL import Image
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from config_store import load_config, save_config
 from data_loader import load_dataset
 from generate_test_shot import create_mock_screenshot
-from lcu_client import fetch_live_game_state, fetch_postgame_stats, infer_stage_from_level, sync_item_set_to_lcu
+from lcu_client import (
+    fetch_live_game_state,
+    fetch_postgame_stats,
+    infer_stage_from_level,
+    sync_item_set_to_lcu,
+    sync_runes_to_lcu,
+)
 from ocr_engine import AugmentOcrEngine, capture_game_or_fullscreen
 from recommender import (
     classify_enemy_comp,
@@ -63,6 +73,8 @@ class HexServiceState:
         self.auto_collapse = bool(cfg.get("auto_collapse", True))
         self.overlay_enabled = bool(cfg.get("overlay_enabled", True))
         self.only_in_game_watch = bool(cfg.get("only_in_game_watch", True))
+        self.overlay_alpha = float(cfg.get("overlay_alpha", 0.90))
+        self.state_version = 1
         self.recommendations: list[dict[str, Any]] = []
         self.reroll_advice: dict[str, Any] | None = None
         self.last_postgame_eval: dict[str, Any] | None = None
@@ -76,6 +88,7 @@ class HexServiceState:
         self.popup_callback: Callable[[bool], None] | None = None
         self.overlay_callback: Callable[..., None] | None = None
         self.champ_select_overlay_callback: Callable[[list[dict[str, Any]], list[dict[str, Any]]], None] | None = None
+        self.alpha_callback: Callable[[float], None] | None = None
 
         ranked_heroes = sorted(
             (
@@ -117,7 +130,7 @@ class HexServiceState:
         )
         return asdict(adv) if adv else None
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, include_champions: bool = True) -> dict[str, Any]:
         with self.lock:
             guide = get_hero_guide(self.dataset, self.hero_name)
             pregame = get_pregame_hero_insights(
@@ -129,10 +142,10 @@ class HexServiceState:
                 ally_champions=self.ally_champions,
             )
             empty_rate = round((self.empty_frames / self.scan_count) * 100.0, 1) if self.scan_count else 0.0
-            return {
+            payload = {
+                "state_version": self.state_version,
                 "patch": self.dataset.patch,
                 "hero_name": self.hero_name,
-                "champions": self.dataset.champion_names,
                 "stage": self.stage,
                 "enemy_comp": self.enemy_comp,
                 "enemy_champions": self.enemy_champions,
@@ -147,6 +160,7 @@ class HexServiceState:
                 "auto_collapse": self.auto_collapse,
                 "overlay_enabled": self.overlay_enabled,
                 "only_in_game_watch": self.only_in_game_watch,
+                "overlay_alpha": self.overlay_alpha,
                 "recommendations": self.recommendations,
                 "reroll_advice": self.reroll_advice,
                 "last_postgame_eval": self.last_postgame_eval,
@@ -162,6 +176,9 @@ class HexServiceState:
                     "ocr_backend": self.ocr_backend,
                 },
             }
+            if include_champions:
+                payload["champions"] = self.dataset.champion_names
+            return payload
 
     def run_ocr_on_image(
         self,
@@ -185,8 +202,11 @@ class HexServiceState:
             hero = self.hero_name
             stage = self.stage
             comp = self.enemy_comp
+            picked = list(self.picked_augments)
 
-        recs = score_augments(self.dataset, matched, stage=stage, hero_name=hero, enemy_comp=comp)
+        recs = score_augments(
+            self.dataset, matched, stage=stage, hero_name=hero, enemy_comp=comp, picked_augments=picked
+        )
         rec_dicts = [asdict(r) for r in recs]
         source = boxes[0].source if boxes else "grid"
         with self.lock:
@@ -198,6 +218,7 @@ class HexServiceState:
             self.status_text = (
                 f"{'自动弹窗' if auto_popup else '识别完成'}（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(rec_dicts)} 张卡片"
             )
+            self.state_version += 1
         if self.overlay_callback and overlay_on:
             box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
             self.overlay_callback(rec_dicts, box_dicts, img.size, origin, bound_to_game, reroll_adv)
@@ -217,6 +238,13 @@ def _watcher_loop() -> None:
             break
         live = fetch_live_game_state(hero_id_to_name=STATE.dataset.hero_id_to_name)
         with STATE.lock:
+            changed = (
+                STATE.in_game != live.in_game
+                or STATE.lcu_connected != live.lcu_connected
+                or STATE.gameflow_phase != live.gameflow_phase
+                or STATE.bench_champions != live.bench_champions
+                or (live.champion_name and live.champion_name in STATE.dataset.champions and STATE.hero_name != live.champion_name)
+            )
             STATE.in_game = live.in_game
             STATE.lcu_connected = live.lcu_connected
             STATE.gameflow_phase = live.gameflow_phase
@@ -230,6 +258,8 @@ def _watcher_loop() -> None:
                 STATE.stage = infer_stage_from_level(live.level)
                 STATE.enemy_champions = live.enemy_champions
                 STATE.enemy_comp = classify_enemy_comp(STATE.dataset, live.enemy_champions)
+            if changed:
+                STATE.state_version += 1
             auto_watch = STATE.auto_watch
             auto_collapse = STATE.auto_collapse
             overlay_on = STATE.overlay_enabled
@@ -312,7 +342,13 @@ def _watcher_loop() -> None:
                         hero = STATE.hero_name
                         stage = STATE.stage
                         comp = STATE.enemy_comp
-                    recs = [asdict(r) for r in score_augments(STATE.dataset, matched, stage=stage, hero_name=hero, enemy_comp=comp)]
+                        picked = list(STATE.picked_augments)
+                    recs = [
+                        asdict(r)
+                        for r in score_augments(
+                            STATE.dataset, matched, stage=stage, hero_name=hero, enemy_comp=comp, picked_augments=picked
+                        )
+                    ]
                     source = boxes[0].source if boxes else "grid"
                     with STATE.lock:
                         STATE.recommendations = recs
@@ -320,6 +356,7 @@ def _watcher_loop() -> None:
                         reroll_adv = STATE.reroll_advice
                         STATE.detector_source = source
                         STATE.status_text = f"自动识别弹窗（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(recs)} 张卡片"
+                        STATE.state_version += 1
                     if STATE.overlay_callback and overlay_on:
                         box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
                         STATE.overlay_callback(recs, box_dicts, img.size, origin, bound_to_game, reroll_adv)
@@ -375,12 +412,20 @@ async def api_settings(request: Request) -> JSONResponse:
                     STATE.champ_select_overlay_callback([], [])
         if "only_in_game_watch" in body:
             STATE.only_in_game_watch = bool(body["only_in_game_watch"])
-        if any(k in body for k in ("auto_watch", "auto_collapse", "overlay_enabled", "only_in_game_watch")):
+        if "overlay_alpha" in body:
+            try:
+                STATE.overlay_alpha = round(max(0.4, min(1.0, float(body["overlay_alpha"]))), 2)
+                if STATE.alpha_callback:
+                    STATE.alpha_callback(STATE.overlay_alpha)
+            except Exception:
+                pass
+        if any(k in body for k in ("auto_watch", "auto_collapse", "overlay_enabled", "only_in_game_watch", "overlay_alpha")):
             save_config({
                 "auto_watch": STATE.auto_watch,
                 "auto_collapse": STATE.auto_collapse,
                 "overlay_enabled": STATE.overlay_enabled,
                 "only_in_game_watch": STATE.only_in_game_watch,
+                "overlay_alpha": STATE.overlay_alpha,
             })
         if STATE.recommendations:
             matched = [
@@ -392,9 +437,17 @@ async def api_settings(request: Request) -> JSONResponse:
                 }
                 for r in STATE.recommendations
             ]
-            recs = score_augments(STATE.dataset, matched, stage=STATE.stage, hero_name=STATE.hero_name, enemy_comp=STATE.enemy_comp)
+            recs = score_augments(
+                STATE.dataset,
+                matched,
+                stage=STATE.stage,
+                hero_name=STATE.hero_name,
+                enemy_comp=STATE.enemy_comp,
+                picked_augments=STATE.picked_augments,
+            )
             STATE.recommendations = [asdict(r) for r in recs]
             STATE.reroll_advice = STATE._recompute_reroll(STATE.recommendations)
+        STATE.state_version += 1
     return JSONResponse(STATE.snapshot())
 
 
@@ -412,7 +465,27 @@ async def api_pick_augment(request: Request) -> JSONResponse:
                 STATE.picked_augments.append(name)
                 if STATE.stage < min(4, len(STATE.picked_augments) + 1):
                     STATE.stage = min(4, len(STATE.picked_augments) + 1)
+        if STATE.recommendations:
+            matched = [
+                {
+                    "slot_index": r["slot_index"],
+                    "augment_name": r["augment_name"],
+                    "confidence": r["match_confidence"],
+                    "raw_text": r["raw_ocr_text"],
+                }
+                for r in STATE.recommendations
+            ]
+            recs = score_augments(
+                STATE.dataset,
+                matched,
+                stage=STATE.stage,
+                hero_name=STATE.hero_name,
+                enemy_comp=STATE.enemy_comp,
+                picked_augments=STATE.picked_augments,
+            )
+            STATE.recommendations = [asdict(r) for r in recs]
         STATE.reroll_advice = STATE._recompute_reroll(STATE.recommendations)
+        STATE.state_version += 1
     return JSONResponse(STATE.snapshot())
 
 
@@ -475,6 +548,81 @@ async def api_benchmark(request: Request) -> JSONResponse:
     return JSONResponse(asdict(ev))
 
 
+async def api_sync_runes(_request: Request) -> JSONResponse:
+    with STATE.lock:
+        hero = STATE.hero_name
+        prof = STATE.dataset.hero_damage_profile.get(hero)
+    ok, msg = await anyio.to_thread.run_sync(sync_runes_to_lcu, hero, prof)
+    with STATE.lock:
+        STATE.status_text = msg
+        STATE.state_version += 1
+    return JSONResponse({"ok": ok, "message": msg, "state": STATE.snapshot()})
+
+
+async def api_events(_request: Request) -> StreamingResponse:
+    """Server-Sent Events stream pushing incremental state snapshots on version change."""
+    async def _gen():
+        last_ver = -1
+        while not _STOP_EVENT.is_set():
+            ver = STATE.state_version
+            if ver != last_ver:
+                last_ver = ver
+                snap = STATE.snapshot(include_champions=(ver <= 1))
+                yield f"data: {json.dumps(snap, ensure_ascii=False)}\n\n"
+            await asyncio.sleep(0.2)
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+_ICON_CACHE_DIR = (Path(os.environ.get("LOCALAPPDATA", "")) if os.environ.get("LOCALAPPDATA") else Path.home()) / "Hex" / "cache" / "icons"
+_DDRAGON_VERSION: str | None = None
+
+
+def _get_ddragon_version() -> str:
+    global _DDRAGON_VERSION
+    if _DDRAGON_VERSION:
+        return _DDRAGON_VERSION
+    try:
+        with urllib.request.urlopen("https://ddragon.leagueoflegends.com/api/versions.json", timeout=2.0) as resp:
+            vers = json.loads(resp.read().decode("utf-8"))
+            if isinstance(vers, list) and vers:
+                _DDRAGON_VERSION = str(vers[0])
+                return _DDRAGON_VERSION
+    except Exception:
+        pass
+    _DDRAGON_VERSION = "15.2.1"
+    return _DDRAGON_VERSION
+
+
+def _fetch_or_cache_icon(kind: str, icon_id: str) -> Path | None:
+    if kind not in ("item", "champion") or not icon_id or "/" in icon_id or "\\" in icon_id:
+        return None
+    _ICON_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cached = _ICON_CACHE_DIR / f"{kind}_{icon_id}.png"
+    if cached.exists() and cached.stat().st_size > 0:
+        return cached
+    ver = _get_ddragon_version()
+    url = f"https://ddragon.leagueoflegends.com/cdn/{ver}/img/{kind}/{icon_id}.png"
+    try:
+        with urllib.request.urlopen(url, timeout=2.5) as resp:
+            data = resp.read()
+        if data:
+            cached.write_bytes(data)
+            return cached
+    except Exception:
+        return None
+    return None
+
+
+async def api_icon(request: Request) -> Response:
+    kind = request.path_params.get("kind", "")
+    icon_id = request.path_params.get("icon_id", "")
+    path = await anyio.to_thread.run_sync(_fetch_or_cache_icon, kind, icon_id)
+    if path and path.exists():
+        return FileResponse(path, media_type="image/png")
+    return Response(status_code=404)
+
+
 async def api_diagnostics(_request: Request) -> JSONResponse:
     snap = STATE.snapshot()
     return JSONResponse({
@@ -492,11 +640,14 @@ app = Starlette(
     routes=[
         Route("/", index_page),
         Route("/api/state", api_state),
+        Route("/api/events", api_events),
         Route("/api/settings", api_settings, methods=["POST"]),
         Route("/api/pick_augment", api_pick_augment, methods=["POST"]),
         Route("/api/sync_items", api_sync_items, methods=["POST"]),
+        Route("/api/sync_runes", api_sync_runes, methods=["POST"]),
         Route("/api/scan", api_scan, methods=["POST"]),
         Route("/api/benchmark", api_benchmark, methods=["POST"]),
+        Route("/api/icon/{kind}/{icon_id}", api_icon),
         Route("/api/diagnostics", api_diagnostics),
     ]
 )

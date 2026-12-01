@@ -318,6 +318,7 @@
           <label class="toggle-label"><input type="checkbox" id="autoCollapseChk" onchange="updateSetting({auto_collapse:this.checked})"/>自动收起</label>
           <label class="toggle-label"><input type="checkbox" id="overlayChk" onchange="updateSetting({overlay_enabled:this.checked})"/>原位贴片</label>
           <label class="toggle-label"><input type="checkbox" id="inGameOnlyChk" onchange="updateSetting({only_in_game_watch:this.checked})"/>仅对局监听</label>
+          <label class="toggle-label" title="贴片透明度">透明<input type="range" id="alphaRange" min="0.4" max="1.0" step="0.05" style="width:54px;accent-color:var(--cyan);" onchange="updateSetting({overlay_alpha:Number(this.value)})"/></label>
         </div>
       </div>
 
@@ -349,6 +350,7 @@
           <span class="tag" id="heroWr">胜率 -</span>
           <span class="tag" id="heroPr">选取 -</span>
           <button class="btn-gold" onclick="syncItemSet()">写入装备集</button>
+          <button class="btn-emerald" style="padding:3px 8px;" onclick="syncRunes()">写入符文</button>
           <a id="heroInsightLink" class="link-btn" target="_blank" href="#">百科 ↗</a>
         </div>
       </div>
@@ -428,6 +430,12 @@
       if (d.state) renderState(d.state);
     }
 
+    async function syncRunes() {
+      const res = await fetch('/api/sync_runes', {method: 'POST'});
+      const d = await res.json();
+      if (d.state) renderState(d.state);
+    }
+
     async function triggerScan(mode) {
       document.getElementById('statusText').textContent = mode === 'mock' ? '正在模拟自动识别...' : '正在截屏识别...';
       if (mode === 'mock' && window.pywebview && !isMini) toggleMini();
@@ -466,6 +474,8 @@
       if (ovChk && s.overlay_enabled != null) ovChk.checked = s.overlay_enabled;
       const igChk = document.getElementById('inGameOnlyChk');
       if (igChk && s.only_in_game_watch != null) igChk.checked = s.only_in_game_watch;
+      const alphaEl = document.getElementById('alphaRange');
+      if (alphaEl && s.overlay_alpha != null) alphaEl.value = s.overlay_alpha;
 
       const pg = document.getElementById('postgameBanner');
       if (pg && s.last_postgame_eval) {
@@ -605,6 +615,7 @@
                 <span>选取胜率 <b class="${hwCls}">${hwStr}</b></span>
                 <span>阶段偏移 <b class="${shiftCls}">${r.stage_shift >= 0 ? '+' : ''}${shiftPct}%</b></span>
                 <span>阵容克制 <b class="${matchCls}">${r.matchup_delta >= 0 ? '+' : ''}${matchPct}%</b></span>
+                ${r.synergy_note ? `<span class="pos">${r.synergy_note}</span>` : ''}
                 <span>OCR ${r.match_confidence.toFixed(0)}%</span>
               </div>
             </div>
@@ -621,11 +632,15 @@
       link.href = g.insight_url || '#';
       link.style.display = g.insight_url ? 'inline-block' : 'none';
 
+      const renderItemChip = (i) => {
+        const iconHtml = i.id ? `<img src="/api/icon/item/${i.id}" alt="" style="width:16px;height:16px;border-radius:3px;vertical-align:middle;margin-right:4px;" onerror="this.style.display='none'"/>` : '';
+        return `<span class="item-chip">${iconHtml}${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`;
+      };
       document.getElementById('starterRow').innerHTML = `<span style="color:var(--muted)">出门:</span>` +
-        (g.starter_items || []).map(i => `<span class="item-chip">${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`).join('');
+        (g.starter_items || []).map(renderItemChip).join('');
       const totalStr = g.core_total_gold ? ` <span style="color:var(--gold);margin-left:4px">(总价 ${g.core_total_gold.toLocaleString()}g)</span>` : '';
       document.getElementById('coreRow').innerHTML = `<span style="color:var(--muted)">核心:</span>` +
-        (g.core_items || []).map(i => `<span class="item-chip">${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`).join('<span style="color:var(--gold)">→</span>') + totalStr;
+        (g.core_items || []).map(renderItemChip).join('<span style="color:var(--gold)">→</span>') + totalStr;
 
       document.getElementById('skillOrderText').textContent = `加点推荐：主副 ${g.skill_order}`;
       const seq = (g.skill_seq || '').split('');
@@ -692,7 +707,24 @@
     }
 
     fetchState();
-    setInterval(fetchState, 1200);
+    function startEventStream() {
+      if (!window.EventSource) {
+        setInterval(fetchState, 1200);
+        return;
+      }
+      const es = new EventSource('/api/events');
+      es.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          renderState(data);
+        } catch (e) {}
+      };
+      es.onerror = () => {
+        es.close();
+        setTimeout(startEventStream, 2000);
+      };
+    }
+    startEventStream();
   </script>
 </body>
 </html>

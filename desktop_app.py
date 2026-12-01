@@ -174,14 +174,47 @@ def main() -> None:
         bridge._enqueue("popup", expand)
 
     overlay = HexCardOverlay()
+    overlay.set_alpha(STATE.overlay_alpha)
     overlay.start()
     STATE.overlay_callback = overlay.update
     STATE.champ_select_overlay_callback = overlay.update_champ_select
+    STATE.alpha_callback = overlay.set_alpha
     STATE.popup_callback = on_popup_signal
+
+    # Optional system tray icon if pystray is available
+    tray_icon = None
+    try:
+        import pystray
+        from PIL import Image, ImageDraw
+
+        img = Image.new("RGBA", (32, 32), (1, 10, 19, 255))
+        draw = ImageDraw.Draw(img)
+        draw.polygon([(16, 2), (29, 9), (29, 23), (16, 30), (3, 23), (3, 9)], outline=(200, 170, 110, 255), fill=(10, 200, 185, 80))
+
+        def _toggle_show(_icon=None, _item=None):
+            bridge._enqueue("hotkey_toggle", None)
+
+        def _quit(_icon=None, _item=None):
+            bridge.close_app()
+
+        menu = pystray.Menu(
+            pystray.MenuItem("显隐主窗口 (F8)", _toggle_show, default=True),
+            pystray.MenuItem("退出 HexBox", _quit),
+        )
+        tray_icon = pystray.Icon("HexBox", img, "HexBox · 海克斯助手", menu)
+        threading.Thread(target=tray_icon.run, daemon=True).start()
+    except Exception:
+        tray_icon = None
+
     _start_global_hotkeys(bridge)
     try:
         webview.start(gui="edgechromium")
     finally:
+        if tray_icon is not None:
+            try:
+                tray_icon.stop()
+            except Exception:
+                pass
         stop_background_watcher()
         overlay.stop()
         bridge._enqueue("stop", None)

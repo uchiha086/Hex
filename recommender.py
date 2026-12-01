@@ -47,6 +47,9 @@ class AugmentRecommendation:
     match_confidence: float
     raw_ocr_text: str
     hero_win_rate: float | None = None
+    synergy_bonus: float = 0.0
+    synergy_note: str = ""
+    tags: list[str] = field(default_factory=list)
     insight_url: str | None = None
     is_best: bool = False
 
@@ -69,6 +72,7 @@ class HeroGuide:
     """Champion summary including win rate, priced formula items, skill order, and insight link."""
 
     hero_name: str
+    hero_id: str | None
     win_rate: float | None
     pick_rate: float | None
     starter_items: list[dict[str, Any]] = field(default_factory=list)
@@ -129,6 +133,50 @@ def classify_enemy_comp(dataset: HexDataset, enemy_champions: list[str]) -> str:
     return "balanced"
 
 
+SYNERGY_RULES: dict[str, tuple[str, ...]] = {
+    "暴击/攻速": ("暴击", "攻速", "攻击速度", "飓风", "射手", "普攻", "致死", "迅捷", "狂暴", "双刀"),
+    "技能急速": ("急速", "冷却", "技能", "施法", "刷新", "面包", "递归", "秘术", "尤里卡"),
+    "护盾/治疗": ("治疗", "护盾", "圣杯", "急救", "复苏", "吸血", "全能", "奶"),
+    "坦度/生命": ("生命", "护甲", "魔抗", "巨人", "心之钢", "坦克", "格挡", "韧性", "歌利亚"),
+    "法强/灼烧": ("法术", "法强", "灼烧", "炼狱", "珠光", "巫师", "魔导", "大魔法"),
+    "移速/位移": ("移速", "移动速度", "冲刺", "闪现", "灵巧", "幽灵", "跑"),
+}
+
+
+def extract_synergy_tags(augment_name: str, info: dict[str, Any] | None = None) -> list[str]:
+    """Extract build-archetype synergy tags from augment name and optional metadata."""
+    blob = augment_name
+    if info:
+        blob += " " + str(info.get("desc", "")) + " " + str(info.get("category", ""))
+    return [tag for tag, kws in SYNERGY_RULES.items() if any(kw in blob for kw in kws)]
+
+
+def _compute_synergy_bonus(
+    dataset: HexDataset,
+    augment_name: str,
+    picked_augments: list[str] | None,
+) -> tuple[float, str, list[str]]:
+    tags = extract_synergy_tags(augment_name, dataset.augments.get(augment_name))
+    if not picked_augments or not tags:
+        return 0.0, "", tags
+
+    matched_pairs: list[str] = []
+    shared_tags: set[str] = set()
+    for picked in picked_augments:
+        if picked == augment_name:
+            continue
+        p_tags = set(extract_synergy_tags(picked, dataset.augments.get(picked)))
+        overlap = [t for t in tags if t in p_tags]
+        if overlap:
+            shared_tags.update(overlap)
+            matched_pairs.append(f"{overlap[0]}({picked})")
+    if not shared_tags:
+        return 0.0, "", tags
+    bonus = min(7.0, round(len(shared_tags) * 3.5, 2))
+    note = "✦ 协同: " + "、".join(matched_pairs[:2])
+    return bonus, note, tags
+
+
 def _estimate_hero_pick_win_rate(
     dataset: HexDataset,
     hero_name: str,
@@ -167,14 +215,17 @@ def score_augments(
     stage: int = 1,
     hero_name: str = "",
     enemy_comp: str = "balanced",
+    picked_augments: list[str] | None = None,
 ) -> list[AugmentRecommendation]:
-    """Rank detected augment cards using base tier, stage shift, and enemy comp matchup delta."""
+    """Rank detected augment cards using base tier, stage shift, enemy comp matchup delta, and synergy."""
     results: list[AugmentRecommendation] = []
     for idx, card in enumerate(matched_cards):
         name = card["augment_name"]
-        tier, rarity, shift, matchup_delta, score = _compute_single_score(
+        tier, rarity, shift, matchup_delta, base_score = _compute_single_score(
             dataset, name, stage, hero_name, enemy_comp
         )
+        syn_bonus, syn_note, tags = _compute_synergy_bonus(dataset, name, picked_augments)
+        score = round(base_score + syn_bonus, 2)
         results.append(
             AugmentRecommendation(
                 slot_index=card.get("slot_index", idx),
@@ -188,6 +239,9 @@ def score_augments(
                 match_confidence=float(card.get("confidence", 0.0)),
                 raw_ocr_text=str(card.get("raw_text", "")),
                 hero_win_rate=_estimate_hero_pick_win_rate(dataset, hero_name, shift, matchup_delta),
+                synergy_bonus=syn_bonus,
+                synergy_note=syn_note,
+                tags=tags,
                 insight_url=dataset.augment_insight_urls.get(name),
             )
         )
@@ -272,6 +326,7 @@ def get_hero_guide(dataset: HexDataset, hero_name: str) -> HeroGuide:
 
     return HeroGuide(
         hero_name=hero_name,
+        hero_id=dataset.hero_name_to_id.get(hero_name),
         win_rate=champ.get("win_rate"),
         pick_rate=champ.get("pick_rate"),
         starter_items=starter,

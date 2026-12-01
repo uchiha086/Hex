@@ -284,3 +284,66 @@ def fetch_postgame_stats(hero_id_to_name: dict[str, str] | None = None) -> dict[
         }
     except Exception:
         return None
+
+
+_ARAM_RUNE_PRESETS: dict[str, dict[str, Any]] = {
+    "physical": {
+        "primaryStyleId": 8000,   # Precision
+        "subStyleId": 8100,       # Domination
+        "selectedPerkIds": [8008, 9111, 9104, 8014, 8139, 8106, 5005, 5008, 5001],
+        "label": "致命节奏 · 精密/主宰",
+    },
+    "magic": {
+        "primaryStyleId": 8200,   # Sorcery
+        "subStyleId": 8000,       # Precision
+        "selectedPerkIds": [8229, 8226, 8210, 8237, 8009, 8014, 5008, 5008, 5001],
+        "label": "奥术彗星 · 巫术/精密",
+    },
+    "balanced": {
+        "primaryStyleId": 8100,   # Domination
+        "subStyleId": 8000,       # Precision
+        "selectedPerkIds": [8128, 8126, 8138, 8106, 9111, 8014, 5008, 5008, 5001],
+        "label": "黑暗收割 · 主宰/精密",
+    },
+}
+
+
+def sync_runes_to_lcu(
+    hero_name: str,
+    damage_profile: dict[str, float] | None = None,
+) -> tuple[bool, str]:
+    """Create or update an ARAM rune page in the League Client via LCU /lol-perks/v1/pages."""
+    creds = discover_lcu_credentials()
+    if creds is None:
+        return False, "未检测到运行中的《英雄联盟》客户端 (LeagueClientUx.exe)"
+
+    profile_key = "balanced"
+    if damage_profile:
+        phys = float(damage_profile.get("physical", 0.5))
+        magic = float(damage_profile.get("magic", 0.5))
+        if phys - magic >= 0.15:
+            profile_key = "physical"
+        elif magic - phys >= 0.15:
+            profile_key = "magic"
+
+    preset = _ARAM_RUNE_PRESETS[profile_key]
+    try:
+        pages = _lcu_request(creds, "GET", "/lol-perks/v1/pages") or []
+        for p in pages:
+            if p.get("isDeletable") and str(p.get("name", "")).startswith("HexBox · "):
+                try:
+                    _lcu_request(creds, "DELETE", f"/lol-perks/v1/pages/{p['id']}")
+                except Exception:
+                    pass
+
+        payload = {
+            "name": f"HexBox · {hero_name}",
+            "primaryStyleId": preset["primaryStyleId"],
+            "subStyleId": preset["subStyleId"],
+            "selectedPerkIds": preset["selectedPerkIds"],
+            "current": True,
+        }
+        _lcu_request(creds, "POST", "/lol-perks/v1/pages", payload=payload)
+        return True, f"已为「{hero_name}」写入符文页（{preset['label']}）"
+    except Exception as exc:
+        return False, f"写入符文页失败: {exc}"

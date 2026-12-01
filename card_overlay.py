@@ -38,6 +38,11 @@ class HexCardOverlay:
     def __init__(self) -> None:
         self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._started = False
+        self._alpha = 0.90
+
+    def set_alpha(self, alpha: float) -> None:
+        self._alpha = max(0.4, min(1.0, float(alpha)))
+        self._queue.put(("alpha", self._alpha))
 
     def start(self) -> None:
         if self._started:
@@ -234,8 +239,9 @@ class HexCardOverlay:
                 x2 = ox + int(box["x2"] * sx)
                 y1 = oy + int(box["y1"] * sy)
                 card_w = max(215, min(310, x2 - x1))
+                syn_note = str(rec.get("synergy_note") or "")
                 badge_w = card_w
-                badge_h = 54
+                badge_h = 70 if syn_note else 54
                 pos_x = x1 + max(0, ((x2 - x1) - badge_w) // 2)
                 # Place badge just above the OCR title/card box so subsequent screenshots never occlude the title.
                 pos_y = (y1 - badge_h - 6) if y1 >= oy + badge_h + 10 else max(6, y1 + 4)
@@ -243,7 +249,7 @@ class HexCardOverlay:
                 win = tk.Toplevel(root)
                 win.overrideredirect(True)
                 win.attributes("-topmost", True)
-                win.attributes("-alpha", 0.90)
+                win.attributes("-alpha", self._alpha)
                 win.configure(bg=border_color)
                 win.geometry(f"{badge_w}x{badge_h}+{pos_x}+{pos_y}")
 
@@ -275,6 +281,16 @@ class HexCardOverlay:
                     font=("Microsoft YaHei UI", 8),
                     anchor="w",
                 ).pack(fill="x")
+
+                if syn_note:
+                    tk.Label(
+                        inner,
+                        text=syn_note,
+                        fg="#5eead4",
+                        bg=bg_color,
+                        font=("Microsoft YaHei UI", 8, "bold"),
+                        anchor="w",
+                    ).pack(fill="x")
 
                 win.update()
                 top_hwnd = int(win.frame(), 16) if win.frame() and win.frame() != "0x0" else win.winfo_id()
@@ -333,6 +349,12 @@ class HexCardOverlay:
                         _render(*payload)
                     elif action == "champ_select":
                         _render_champ_select(*payload)
+                    elif action == "alpha":
+                        for b in badges + cs_badges:
+                            try:
+                                b.attributes("-alpha", float(payload))
+                            except Exception:
+                                pass
             except queue.Empty:
                 pass
             _sync_focus_visibility()
