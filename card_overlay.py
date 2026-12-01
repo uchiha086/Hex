@@ -130,8 +130,9 @@ class HexCardOverlay:
                 font=("Microsoft YaHei UI", 8, "bold"),
                 anchor="center",
             ).pack(fill="both", expand=True)
-            win.update_idletasks()
-            _make_click_through(win.winfo_id())
+            win.update()
+            top_hwnd = int(win.frame(), 16) if win.frame() and win.frame() != "0x0" else win.winfo_id()
+            _make_click_through(top_hwnd)
             return win
 
         def _render_champ_select(team_items: list[dict[str, Any]], bench_items: list[dict[str, Any]]) -> None:
@@ -274,8 +275,9 @@ class HexCardOverlay:
                     anchor="w",
                 ).pack(fill="x")
 
-                win.update_idletasks()
-                _make_click_through(win.winfo_id())
+                win.update()
+                top_hwnd = int(win.frame(), 16) if win.frame() and win.frame() != "0x0" else win.winfo_id()
+                _make_click_through(top_hwnd)
                 badges.append(win)
 
         def _sync_focus_visibility() -> None:
