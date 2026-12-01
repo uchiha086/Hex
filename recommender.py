@@ -1,8 +1,8 @@
-"""Recommendation engine with tier, stage shift, enemy matchup delta, insights, and postgame benchmarks."""
+"""Recommendation engine with tier, stage shift, matchup delta, reroll gain, item prices, and benchmarks."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from data_loader import HexDataset
@@ -51,16 +51,30 @@ class AugmentRecommendation:
 
 
 @dataclass
+class RerollAdvice:
+    """Estimated value of rerolling the current augment offer."""
+
+    best_score: float
+    rarity: str
+    pool_size: int
+    better_prob: float
+    expected_gain: float
+    recommend_reroll: bool
+    summary: str
+
+
+@dataclass
 class HeroGuide:
-    """Champion summary including win rate, formula items, skill order, and insight link."""
+    """Champion summary including win rate, priced formula items, skill order, and insight link."""
 
     hero_name: str
     win_rate: float | None
     pick_rate: float | None
-    starter_items: list[str]
-    core_items: list[str]
-    skill_order: str
-    skill_seq: str
+    starter_items: list[dict[str, Any]] = field(default_factory=list)
+    core_items: list[dict[str, Any]] = field(default_factory=list)
+    core_total_gold: int = 0
+    skill_order: str = "-"
+    skill_seq: str = "-"
     insight_url: str | None = None
 
 
@@ -98,6 +112,24 @@ def classify_enemy_comp(dataset: HexDataset, enemy_champions: list[str]) -> str:
     return "balanced"
 
 
+def _compute_single_score(
+    dataset: HexDataset,
+    augment_name: str,
+    stage: int,
+    hero_name: str,
+    enemy_comp: str,
+) -> tuple[int, str, float, float, float]:
+    info = dataset.augments.get(augment_name, {})
+    tier = int(info.get("tier", 3))
+    rarity = RARITY_LABEL.get(str(info.get("rarity", "黄金")), str(info.get("rarity", "黄金")))
+    shift = dataset.stage_shifts.get((augment_name, stage), 0.0)
+    deltas = dataset.matchup_deltas.get((hero_name, augment_name), {})
+    matchup_delta = float(deltas.get(enemy_comp, 0.0))
+    base = TIER_BASE_SCORE.get(tier, 70.0)
+    score = round(base + shift * 100.0 + matchup_delta * 100.0, 2)
+    return tier, rarity, shift, matchup_delta, score
+
+
 def score_augments(
     dataset: HexDataset,
     matched_cards: list[dict[str, Any]],
@@ -109,16 +141,9 @@ def score_augments(
     results: list[AugmentRecommendation] = []
     for idx, card in enumerate(matched_cards):
         name = card["augment_name"]
-        info = dataset.augments.get(name, {})
-        tier = int(info.get("tier", 3))
-        rarity = RARITY_LABEL.get(str(info.get("rarity", "黄金")), str(info.get("rarity", "黄金")))
-        shift = dataset.stage_shifts.get((name, stage), 0.0)
-        deltas = dataset.matchup_deltas.get((hero_name, name), {})
-        matchup_delta = float(deltas.get(enemy_comp, 0.0))
-
-        base = TIER_BASE_SCORE.get(tier, 70.0)
-        score = round(base + shift * 100.0 + matchup_delta * 100.0, 2)
-
+        tier, rarity, shift, matchup_delta, score = _compute_single_score(
+            dataset, name, stage, hero_name, enemy_comp
+        )
         results.append(
             AugmentRecommendation(
                 slot_index=card.get("slot_index", idx),
@@ -141,14 +166,77 @@ def score_augments(
     return sorted(results, key=lambda r: r.score, reverse=True)
 
 
+def estimate_reroll_gain(
+    dataset: HexDataset,
+    recs: list[AugmentRecommendation],
+    stage: int,
+    hero_name: str,
+    enemy_comp: str,
+    picked_augments: list[str] | None = None,
+) -> RerollAdvice | None:
+    """Estimate probability of rolling a better augment in the same rarity pool."""
+    if not recs:
+        return None
+    best = max(recs, key=lambda r: r.score)
+    target_rarity = best.rarity
+    excluded = {r.augment_name for r in recs} | set(picked_augments or [])
+
+    pool_scores: list[float] = []
+    for name, info in dataset.augments.items():
+        rarity = RARITY_LABEL.get(str(info.get("rarity", "")), str(info.get("rarity", "")))
+        if rarity == target_rarity and name not in excluded:
+            _, _, _, _, s = _compute_single_score(dataset, name, stage, hero_name, enemy_comp)
+            pool_scores.append(s)
+
+    if not pool_scores:
+        return None
+
+    better = [s for s in pool_scores if s > best.score]
+    better_prob = round(len(better) / len(pool_scores) * 100.0, 1)
+    avg_pool = sum(pool_scores) / len(pool_scores)
+    expected_gain = round(avg_pool - best.score, 2)
+    recommend_reroll = better_prob >= 45.0 and best.score < 85.0
+    summary = (
+        f"建议重掷（{target_rarity}池 {len(pool_scores)} 个候选中 {better_prob}% 更高分）"
+        if recommend_reroll
+        else f"建议直接拿取（超越同稀有度 {round(100.0 - better_prob, 1)}% 选项）"
+    )
+    return RerollAdvice(
+        best_score=best.score,
+        rarity=target_rarity,
+        pool_size=len(pool_scores),
+        better_prob=better_prob,
+        expected_gain=expected_gain,
+        recommend_reroll=recommend_reroll,
+        summary=summary,
+    )
+
+
 def get_hero_guide(dataset: HexDataset, hero_name: str) -> HeroGuide:
-    """Return champion ARAM stats, starter/core items, skill order, and insight URL."""
+    """Return champion ARAM stats, priced starter/core items, skill order, and insight URL."""
     champ = dataset.champions.get(hero_name, {})
     formula = dataset.formula_items.get(hero_name, {})
     skill = dataset.skill_orders.get(hero_name, {})
 
-    starter = [x.get("name", "") for x in formula.get("starterItems", []) if x.get("name")]
-    core = [x.get("name", "") for x in formula.get("coreItems", []) if x.get("name")]
+    starter = [
+        {
+            "id": str(x.get("id", "")),
+            "name": x.get("name", ""),
+            "price": dataset.item_prices.get(str(x.get("id", "")), 0),
+        }
+        for x in formula.get("starterItems", [])
+        if x.get("name")
+    ]
+    core = [
+        {
+            "id": str(x.get("id", "")),
+            "name": x.get("name", ""),
+            "price": dataset.item_prices.get(str(x.get("id", "")), 0),
+        }
+        for x in formula.get("coreItems", [])
+        if x.get("name")
+    ]
+    core_total = sum(int(i["price"]) for i in core)
 
     return HeroGuide(
         hero_name=hero_name,
@@ -156,6 +244,7 @@ def get_hero_guide(dataset: HexDataset, hero_name: str) -> HeroGuide:
         pick_rate=champ.get("pick_rate"),
         starter_items=starter,
         core_items=core,
+        core_total_gold=core_total,
         skill_order=str(skill.get("order", "-")),
         skill_seq=str(skill.get("seq", "-")),
         insight_url=dataset.hero_insight_urls.get(hero_name),

@@ -1,4 +1,4 @@
-"""Local Starlette API server & background auto-watcher for HexBox Web UI."""
+"""Local Starlette API server, LCU/LiveClient watcher, item-set sync, and telemetry."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
 
+import anyio
 import uvicorn
 from PIL import Image
 from starlette.applications import Starlette
@@ -17,10 +18,11 @@ from starlette.routing import Route
 
 from data_loader import load_dataset
 from generate_test_shot import create_mock_screenshot
-from lcu_client import fetch_live_game_state, infer_stage_from_level
+from lcu_client import fetch_live_game_state, infer_stage_from_level, sync_item_set_to_lcu
 from ocr_engine import AugmentOcrEngine, capture_fullscreen
 from recommender import (
     classify_enemy_comp,
+    estimate_reroll_gain,
     evaluate_postgame_benchmark,
     get_hero_guide,
     score_augments,
@@ -31,10 +33,11 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
 class HexServiceState:
-    """Thread-safe shared state between background watcher and Web UI."""
+    """Thread-safe shared state between background watcher, LCU, and Web UI."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
+        self._engine_lock = threading.Lock()
         self.dataset = load_dataset()
         self.ocr_engine: AugmentOcrEngine | None = None
         self.hero_name = (
@@ -45,10 +48,15 @@ class HexServiceState:
         self.stage = 1
         self.enemy_comp = "balanced"
         self.enemy_champions: list[str] = []
+        self.picked_augments: list[str] = []
         self.in_game = False
+        self.lcu_connected = False
+        self.gameflow_phase = "None"
+        self.signal_source = "manual"
         self.auto_watch = True
         self.auto_collapse = True
         self.recommendations: list[dict[str, Any]] = []
+        self.reroll_advice: dict[str, Any] | None = None
         self.detector_source = "-"
         self.status_text = f"自动监听中 · 数据包 v{self.dataset.patch}"
         self.last_signature: tuple[str, ...] | None = None
@@ -56,14 +64,39 @@ class HexServiceState:
         self.busy = False
         self.popup_callback: Callable[[bool], None] | None = None
 
+        # Telemetry metrics
+        self.scan_count = 0
+        self.empty_frames = 0
+        self.last_ocr_ms = 0.0
+        self.ocr_backend = "unknown"
+
     def get_engine(self) -> AugmentOcrEngine:
-        if self.ocr_engine is None:
-            self.ocr_engine = AugmentOcrEngine(self.dataset)
-        return self.ocr_engine
+        with self._engine_lock:
+            if self.ocr_engine is None:
+                self.ocr_engine = AugmentOcrEngine(self.dataset)
+                self.ocr_backend = self.ocr_engine.backend_name
+            return self.ocr_engine
+
+    def _recompute_reroll(self, recs_dicts: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not recs_dicts:
+            return None
+        from recommender import AugmentRecommendation
+
+        rec_objs = [AugmentRecommendation(**r) for r in recs_dicts]
+        adv = estimate_reroll_gain(
+            self.dataset,
+            rec_objs,
+            stage=self.stage,
+            hero_name=self.hero_name,
+            enemy_comp=self.enemy_comp,
+            picked_augments=self.picked_augments,
+        )
+        return asdict(adv) if adv else None
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             guide = get_hero_guide(self.dataset, self.hero_name)
+            empty_rate = round((self.empty_frames / self.scan_count) * 100.0, 1) if self.scan_count else 0.0
             return {
                 "patch": self.dataset.patch,
                 "hero_name": self.hero_name,
@@ -71,29 +104,58 @@ class HexServiceState:
                 "stage": self.stage,
                 "enemy_comp": self.enemy_comp,
                 "enemy_champions": self.enemy_champions,
+                "picked_augments": self.picked_augments,
                 "in_game": self.in_game,
+                "lcu_connected": self.lcu_connected,
+                "gameflow_phase": self.gameflow_phase,
+                "signal_source": self.signal_source,
                 "auto_watch": self.auto_watch,
                 "auto_collapse": self.auto_collapse,
                 "recommendations": self.recommendations,
+                "reroll_advice": self.reroll_advice,
                 "detector_source": self.detector_source,
                 "status_text": self.status_text,
                 "hero_guide": asdict(guide),
+                "telemetry": {
+                    "scan_count": self.scan_count,
+                    "empty_frames": self.empty_frames,
+                    "empty_rate": empty_rate,
+                    "last_ocr_ms": round(self.last_ocr_ms, 1),
+                    "ocr_backend": self.ocr_backend,
+                },
             }
 
-    def run_ocr_on_image(self, img: Image.Image, min_confidence: float = 45.0, title_crop_only: bool = False, auto_popup: bool = False) -> list[dict[str, Any]]:
+    def run_ocr_on_image(
+        self,
+        img: Image.Image,
+        min_confidence: float = 45.0,
+        title_crop_only: bool = False,
+        auto_popup: bool = False,
+    ) -> list[dict[str, Any]]:
+        t0 = time.perf_counter()
         engine = self.get_engine()
         matched, boxes = engine.recognize_image(img, min_confidence=min_confidence, title_crop_only=title_crop_only)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
         with self.lock:
+            self.scan_count += 1
+            self.last_ocr_ms = elapsed_ms
+            if not matched:
+                self.empty_frames += 1
             hero = self.hero_name
             stage = self.stage
             comp = self.enemy_comp
+
         recs = score_augments(self.dataset, matched, stage=stage, hero_name=hero, enemy_comp=comp)
         rec_dicts = [asdict(r) for r in recs]
         source = boxes[0].source if boxes else "grid"
         with self.lock:
             self.recommendations = rec_dicts
+            self.reroll_advice = self._recompute_reroll(rec_dicts)
             self.detector_source = source
-            self.status_text = f"{'自动弹窗' if auto_popup else '识别完成'}（{source}）· 匹配 {len(rec_dicts)} 张卡片"
+            self.status_text = (
+                f"{'自动弹窗' if auto_popup else '识别完成'}（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(rec_dicts)} 张卡片"
+            )
         if auto_popup and rec_dicts and self.popup_callback:
             self.popup_callback(True)
         return rec_dicts
@@ -108,12 +170,16 @@ def _watcher_loop() -> None:
         time.sleep(1.0)
         if _STOP_EVENT.is_set():
             break
-        live = fetch_live_game_state()
+        live = fetch_live_game_state(hero_id_to_name=STATE.dataset.hero_id_to_name)
         with STATE.lock:
             STATE.in_game = live.in_game
-            if live.in_game and live.champion_name:
-                if live.champion_name in STATE.dataset.champions:
-                    STATE.hero_name = live.champion_name
+            STATE.lcu_connected = live.lcu_connected
+            STATE.gameflow_phase = live.gameflow_phase
+            if live.signal_source != "none":
+                STATE.signal_source = live.signal_source
+            if live.champion_name and live.champion_name in STATE.dataset.champions:
+                STATE.hero_name = live.champion_name
+            if live.in_game:
                 STATE.stage = infer_stage_from_level(live.level)
                 STATE.enemy_champions = live.enemy_champions
                 STATE.enemy_comp = classify_enemy_comp(STATE.dataset, live.enemy_champions)
@@ -124,9 +190,17 @@ def _watcher_loop() -> None:
         if not auto_watch or busy:
             continue
         try:
+            t0 = time.perf_counter()
             img = capture_fullscreen()
             engine = STATE.get_engine()
             matched, boxes = engine.recognize_image(img, min_confidence=65.0, title_crop_only=True)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            with STATE.lock:
+                STATE.scan_count += 1
+                STATE.last_ocr_ms = elapsed_ms
+                if len(matched) < 2:
+                    STATE.empty_frames += 1
+
             if len(matched) >= 2:
                 STATE.miss_streak = 0
                 sig = tuple(m["augment_name"] for m in matched)
@@ -140,8 +214,9 @@ def _watcher_loop() -> None:
                     source = boxes[0].source if boxes else "grid"
                     with STATE.lock:
                         STATE.recommendations = recs
+                        STATE.reroll_advice = STATE._recompute_reroll(recs)
                         STATE.detector_source = source
-                        STATE.status_text = f"自动识别弹窗（{source}）· 匹配 {len(recs)} 张卡片"
+                        STATE.status_text = f"自动识别弹窗（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(recs)} 张卡片"
                     if STATE.popup_callback:
                         STATE.popup_callback(True)
             else:
@@ -176,7 +251,6 @@ async def api_settings(request: Request) -> JSONResponse:
             STATE.auto_watch = bool(body["auto_watch"])
         if "auto_collapse" in body:
             STATE.auto_collapse = bool(body["auto_collapse"])
-        # Re-score existing recommendations if stage/hero/comp changed
         if STATE.recommendations:
             matched = [
                 {
@@ -189,7 +263,39 @@ async def api_settings(request: Request) -> JSONResponse:
             ]
             recs = score_augments(STATE.dataset, matched, stage=STATE.stage, hero_name=STATE.hero_name, enemy_comp=STATE.enemy_comp)
             STATE.recommendations = [asdict(r) for r in recs]
+            STATE.reroll_advice = STATE._recompute_reroll(STATE.recommendations)
     return JSONResponse(STATE.snapshot())
+
+
+async def api_pick_augment(request: Request) -> JSONResponse:
+    body = await request.json()
+    action = body.get("action", "toggle")
+    name = str(body.get("augment_name", ""))
+    with STATE.lock:
+        if action == "clear":
+            STATE.picked_augments = []
+        elif name and name in STATE.dataset.augments:
+            if name in STATE.picked_augments:
+                STATE.picked_augments.remove(name)
+            elif len(STATE.picked_augments) < 4:
+                STATE.picked_augments.append(name)
+                if STATE.stage < min(4, len(STATE.picked_augments) + 1):
+                    STATE.stage = min(4, len(STATE.picked_augments) + 1)
+        STATE.reroll_advice = STATE._recompute_reroll(STATE.recommendations)
+    return JSONResponse(STATE.snapshot())
+
+
+async def api_sync_items(_request: Request) -> JSONResponse:
+    with STATE.lock:
+        hero = STATE.hero_name
+        hero_id = STATE.dataset.hero_name_to_id.get(hero)
+        guide = get_hero_guide(STATE.dataset, hero)
+    ok, msg = await anyio.to_thread.run_sync(
+        sync_item_set_to_lcu, hero, hero_id, guide.starter_items, guide.core_items
+    )
+    with STATE.lock:
+        STATE.status_text = msg
+    return JSONResponse({"ok": ok, "message": msg, "state": STATE.snapshot()})
 
 
 async def api_scan(request: Request) -> JSONResponse:
@@ -198,8 +304,6 @@ async def api_scan(request: Request) -> JSONResponse:
     with STATE.lock:
         STATE.busy = True
     try:
-        import anyio
-
         def _do_scan() -> None:
             if mode == "mock":
                 mock_path = Path(__file__).resolve().parent / "test_cards.png"
@@ -233,19 +337,34 @@ async def api_benchmark(request: Request) -> JSONResponse:
     return JSONResponse(asdict(ev))
 
 
+async def api_diagnostics(_request: Request) -> JSONResponse:
+    snap = STATE.snapshot()
+    return JSONResponse({
+        "patch": snap["patch"],
+        "lcu_connected": snap["lcu_connected"],
+        "gameflow_phase": snap["gameflow_phase"],
+        "signal_source": snap["signal_source"],
+        "detector_source": snap["detector_source"],
+        "telemetry": snap["telemetry"],
+        "hotkeys": {"toggle_overlay": "F8", "manual_scan": "F9"},
+    })
+
+
 app = Starlette(
     routes=[
         Route("/", index_page),
         Route("/api/state", api_state),
         Route("/api/settings", api_settings, methods=["POST"]),
+        Route("/api/pick_augment", api_pick_augment, methods=["POST"]),
+        Route("/api/sync_items", api_sync_items, methods=["POST"]),
         Route("/api/scan", api_scan, methods=["POST"]),
         Route("/api/benchmark", api_benchmark, methods=["POST"]),
+        Route("/api/diagnostics", api_diagnostics),
     ]
 )
 
 
 def start_background_server(host: str = "127.0.0.1", port: int = 18923) -> None:
-    """Start background watcher thread and Uvicorn server thread."""
     threading.Thread(target=_watcher_loop, daemon=True).start()
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)

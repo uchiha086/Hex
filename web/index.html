@@ -35,7 +35,6 @@
       user-select: none;
     }
 
-    /* Title Bar */
     .titlebar {
       display: flex;
       align-items: center;
@@ -44,47 +43,24 @@
       background: linear-gradient(90deg, rgba(10, 16, 29, 0.98), rgba(18, 28, 48, 0.98));
       border-bottom: 1px solid var(--border-gold);
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.6px;
-      color: var(--gold-bright);
-    }
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 8px var(--green);
-      animation: pulse 1.8s infinite;
-    }
-    .pulse-dot.ingame {
-      background: var(--cyan);
-      box-shadow: 0 0 10px var(--cyan);
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.5; transform: scale(0.85); }
-    }
-    .win-actions { display: flex; align-items: center; gap: 6px; }
+    .brand { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--gold-bright); cursor: move; }
+    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.8s infinite; }
+    .pulse-dot.ingame { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.85); } }
+    .win-actions { display: flex; align-items: center; gap: 5px; }
     .icon-btn {
       background: rgba(30, 41, 59, 0.8);
       color: var(--muted);
       border: 1px solid var(--border-subtle);
       border-radius: 6px;
-      padding: 3px 9px;
+      padding: 3px 8px;
       font-size: 11px;
       cursor: pointer;
-      transition: all 0.15s;
     }
     .icon-btn:hover { color: var(--gold-bright); border-color: var(--gold); }
     .icon-btn.close:hover { color: #fff; background: rgba(244, 63, 94, 0.7); border-color: var(--red); }
 
-    /* Mini Capsule Mode */
-    body.mini .main-content { display: none; }
+    body.mini .main-content, body.mini .statusbar { display: none; }
     body.mini .titlebar { border-bottom: none; height: 100%; }
 
     .main-content {
@@ -93,12 +69,11 @@
       padding: 10px 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 9px;
     }
     .main-content::-webkit-scrollbar { width: 5px; }
     .main-content::-webkit-scrollbar-thumb { background: rgba(200, 155, 60, 0.35); border-radius: 4px; }
 
-    /* Control Panel */
     .panel {
       background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
@@ -106,200 +81,97 @@
       padding: 10px 12px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
     }
-    .control-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .control-row + .control-row { margin-top: 8px; }
+    .control-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .control-row + .control-row { margin-top: 7px; }
 
     .hero-select-wrap { display: flex; align-items: center; gap: 6px; flex: 1; }
-    select, input[type="text"], input[type="number"] {
+    select, input[type="number"] {
       background: #0b1220;
       color: var(--gold-bright);
       border: 1px solid var(--border-gold);
       border-radius: 6px;
-      padding: 5px 8px;
+      padding: 4px 8px;
       font-size: 12px;
       outline: none;
     }
     .pill-group { display: flex; background: #0b1220; border-radius: 7px; padding: 2px; border: 1px solid var(--border-subtle); }
-    .pill {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font-size: 11px;
-      padding: 4px 9px;
-      border-radius: 5px;
-      cursor: pointer;
-      transition: 0.15s;
-    }
-    .pill.active {
-      background: linear-gradient(135deg, #b48327, #e0b85c);
-      color: #0b1120;
-      font-weight: 700;
-    }
-    .pill.comp-active {
-      background: rgba(10, 200, 185, 0.2);
-      color: var(--cyan);
-      font-weight: 700;
-      border: 1px solid rgba(10, 200, 185, 0.45);
-    }
+    .pill { border: none; background: transparent; color: var(--muted); font-size: 11px; padding: 3px 8px; border-radius: 5px; cursor: pointer; }
+    .pill.active { background: linear-gradient(135deg, #b48327, #e0b85c); color: #0b1120; font-weight: 700; }
+    .pill.comp-active { background: rgba(10, 200, 185, 0.2); color: var(--cyan); font-weight: 700; border: 1px solid rgba(10, 200, 185, 0.45); }
 
-    .btn-primary {
-      background: linear-gradient(135deg, #0ea5e9, #2563eb);
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 5px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-emerald {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 5px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-primary:hover, .btn-emerald:hover { filter: brightness(1.1); }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+    .btn-emerald { background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
+    .btn-gold { background: linear-gradient(135deg, #c89b3c, #a16207); color: #0b1120; border: none; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
     .toggle-label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
 
+    /* Picked & Reroll Banner */
+    .picked-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .picked-chip { background: rgba(200, 155, 60, 0.16); border: 1px solid var(--border-gold); color: var(--gold-bright); padding: 1px 7px; border-radius: 4px; cursor: pointer; }
+    .reroll-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-size: 11px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: var(--green);
+    }
+    .reroll-banner.warn {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+
     /* Augment Cards */
-    .cards-list { display: flex; flex-direction: column; gap: 8px; }
+    .cards-list { display: flex; flex-direction: column; gap: 7px; }
     .aug-card {
-      position: relative;
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-left: 4px solid var(--gold);
       border-radius: 10px;
-      padding: 10px 12px;
-      transition: transform 0.15s, box-shadow 0.15s;
+      padding: 9px 12px;
     }
     .aug-card.rarity-棱彩 { border-left-color: var(--prismatic); }
     .aug-card.rarity-黄金 { border-left-color: var(--gold); }
     .aug-card.rarity-白银 { border-left-color: var(--silver); }
-    .aug-card.best {
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.95));
-      border-color: rgba(16, 185, 129, 0.55);
-      box-shadow: 0 0 18px rgba(16, 185, 129, 0.16);
-    }
+    .aug-card.best { background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.95)); border-color: rgba(16, 185, 129, 0.55); }
     .aug-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .aug-name-wrap { display: flex; align-items: center; gap: 7px; }
-    .best-badge {
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      color: #0b1120;
-      font-size: 10px;
-      font-weight: 800;
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
+    .aug-name-wrap { display: flex; align-items: center; gap: 6px; }
+    .best-badge { background: linear-gradient(135deg, #f59e0b, #d97706); color: #0b1120; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px; }
     .aug-name { font-size: 14px; font-weight: 700; color: var(--gold-bright); }
-    .aug-score-box { display: flex; align-items: center; gap: 8px; }
+    .aug-score-box { display: flex; align-items: center; gap: 6px; }
     .aug-score { font-size: 16px; font-weight: 800; color: var(--cyan); }
     .aug-card.best .aug-score { color: var(--green); }
-    .aug-meta {
-      margin-top: 6px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .tag {
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid var(--border-subtle);
-      padding: 1px 6px;
-      border-radius: 4px;
-    }
+    .aug-meta { margin-top: 5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .tag { background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border-subtle); padding: 1px 6px; border-radius: 4px; }
     .pos { color: var(--green); font-weight: 600; }
     .neg { color: var(--red); font-weight: 600; }
-    .link-btn {
-      background: transparent;
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      color: #38bdf8;
-      border-radius: 4px;
-      padding: 1px 6px;
-      font-size: 10px;
-      cursor: pointer;
-      text-decoration: none;
-    }
-    .link-btn:hover { background: rgba(56, 189, 248, 0.15); }
+    .link-btn { background: transparent; border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; border-radius: 4px; padding: 1px 6px; font-size: 10px; cursor: pointer; text-decoration: none; }
+    .pick-btn { background: rgba(200, 155, 60, 0.15); border: 1px solid var(--border-gold); color: var(--gold-bright); border-radius: 4px; padding: 1px 6px; font-size: 10px; cursor: pointer; }
 
     /* Hero Guide Section */
-    .hero-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .hero-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; gap: 6px; flex-wrap: wrap; }
     .hero-title { font-size: 13px; font-weight: 700; color: var(--gold); }
-    .stat-chips { display: flex; gap: 6px; font-size: 11px; }
-    .items-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; font-size: 11px; }
-    .item-chip {
-      background: rgba(30, 41, 59, 0.9);
-      border: 1px solid rgba(200, 155, 60, 0.3);
-      color: var(--gold-bright);
-      padding: 2px 7px;
-      border-radius: 5px;
-    }
+    .stat-chips { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+    .items-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; font-size: 11px; }
+    .item-chip { background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(200, 155, 60, 0.3); color: var(--gold-bright); padding: 2px 7px; border-radius: 5px; }
+    .item-price { color: var(--gold); font-size: 10px; margin-left: 3px; }
     .skill-seq { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
-    .skill-cell {
-      width: 20px;
-      height: 20px;
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 10px;
-      font-weight: 700;
-    }
+    .skill-cell { width: 20px; height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
     .sk-Q { background: rgba(59, 130, 246, 0.25); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.45); }
     .sk-W { background: rgba(16, 185, 129, 0.25); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); }
     .sk-E { background: rgba(245, 158, 11, 0.25); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
     .sk-R { background: rgba(217, 70, 239, 0.28); color: #f0abfc; border: 1px solid rgba(217, 70, 239, 0.55); }
 
-    .empty-state {
-      text-align: center;
-      padding: 28px 16px;
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.8;
-      border: 1px dashed var(--border-subtle);
-      border-radius: 10px;
-    }
+    .empty-state { text-align: center; padding: 24px 14px; color: var(--muted); font-size: 12px; line-height: 1.8; border: 1px dashed var(--border-subtle); border-radius: 10px; }
+    .statusbar { padding: 5px 12px; font-size: 11px; color: var(--muted); background: rgba(7, 11, 20, 0.95); border-top: 1px solid var(--border-subtle); display: flex; justify-content: space-between; }
 
-    .statusbar {
-      padding: 5px 12px;
-      font-size: 11px;
-      color: var(--muted);
-      background: rgba(7, 11, 20, 0.95);
-      border-top: 1px solid var(--border-subtle);
-      display: flex;
-      justify-content: space-between;
-    }
-
-    /* Benchmark Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.78);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-    }
+    /* Modals */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); display: none; align-items: center; justify-content: center; z-index: 50; }
     .modal-backdrop.open { display: flex; }
-    .modal {
-      width: 360px;
-      background: #0f172a;
-      border: 1px solid var(--gold);
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-    }
+    .modal { width: 380px; background: #0f172a; border: 1px solid var(--gold); border-radius: 12px; padding: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6); }
     .modal-title { font-size: 14px; font-weight: 700; color: var(--gold-bright); margin-bottom: 10px; display: flex; justify-content: space-between; }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
     .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
@@ -308,23 +180,24 @@
     .bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
     .bar-track { height: 7px; background: #1e293b; border-radius: 4px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--green)); }
+    pre.diag-box { background: #070b14; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 10px; font-size: 11px; color: var(--cyan); overflow-x: auto; max-height: 220px; }
   </style>
 </head>
 <body>
-  <div class="titlebar pywebview-drag-region">
+  <div class="titlebar">
     <div class="brand pywebview-drag-region">
       <span id="pulseDot" class="pulse-dot"></span>
       <span id="brandTitle">HEXBOX · 海克斯助手</span>
     </div>
     <div class="win-actions">
       <button class="icon-btn" onclick="openBenchmarkModal()">对局基准</button>
+      <button class="icon-btn" onclick="openDiagModal()">诊断</button>
       <button class="icon-btn" id="miniBtn" onclick="toggleMini()">收起</button>
       <button class="icon-btn close" onclick="closeApp()">✕</button>
     </div>
   </div>
 
   <div class="main-content">
-    <!-- Controls -->
     <div class="panel">
       <div class="control-row">
         <div class="hero-select-wrap">
@@ -353,28 +226,31 @@
 
       <div class="control-row">
         <div style="display:flex;gap:6px;">
-          <button class="btn-primary" onclick="triggerScan('capture')">截屏识别</button>
+          <button class="btn-primary" onclick="triggerScan('capture')">截屏识别 (F9)</button>
           <button class="btn-emerald" onclick="triggerScan('mock')">模拟自动弹窗</button>
         </div>
         <span id="enemyPreview" style="font-size:11px;color:var(--cyan);"></span>
       </div>
+
+      <div class="control-row picked-bar" id="pickedBar"></div>
     </div>
 
-    <!-- Augment Cards -->
+    <div id="rerollBanner" class="reroll-banner"></div>
+
     <div id="cardsContainer" class="cards-list">
       <div class="empty-state">
-        自动监听已就绪 · 对局中自动同步英雄、阶段与敌方阵容<br/>
+        自动监听已就绪 · 支持 LCU 选人联动 & 对局实时同步 (F8 显隐 / F9 识别)<br/>
         检测到海克斯三选一界面时自动弹窗推荐，也可点击上方【模拟自动弹窗】预览
       </div>
     </div>
 
-    <!-- Hero Guide -->
     <div class="panel">
       <div class="hero-header">
         <div class="hero-title" id="heroTitle">-</div>
         <div class="stat-chips">
           <span class="tag" id="heroWr">胜率 -</span>
           <span class="tag" id="heroPr">选取 -</span>
+          <button class="btn-gold" onclick="syncItemSet()">写入装备集</button>
           <a id="heroInsightLink" class="link-btn" target="_blank" href="#">百科 ↗</a>
         </div>
       </div>
@@ -387,7 +263,7 @@
 
   <div class="statusbar">
     <span id="statusText">初始化中...</span>
-    <span id="patchBadge">v-</span>
+    <span id="telemetryText">F8显隐 · F9识别</span>
   </div>
 
   <!-- Postgame Benchmark Modal -->
@@ -395,7 +271,7 @@
     <div class="modal">
       <div class="modal-title">
         <span id="benchTitle">对局表现全服分位</span>
-        <button class="icon-btn close" onclick="closeBenchmarkModal()">✕</button>
+        <button class="icon-btn close" onclick="closeModal('benchModal')">✕</button>
       </div>
       <div class="form-grid">
         <div class="field"><label>时长 (分钟)</label><input type="number" id="bMin" value="18"/></div>
@@ -408,6 +284,17 @@
     </div>
   </div>
 
+  <!-- Diagnostics Modal -->
+  <div class="modal-backdrop" id="diagModal">
+    <div class="modal">
+      <div class="modal-title">
+        <span>系统诊断与性能埋点 (脱敏)</span>
+        <button class="icon-btn close" onclick="closeModal('diagModal')">✕</button>
+      </div>
+      <pre class="diag-box" id="diagBox">加载中...</pre>
+    </div>
+  </div>
+
   <script>
     let currentState = null;
     let isMini = false;
@@ -415,8 +302,7 @@
     async function fetchState() {
       try {
         const res = await fetch('/api/state');
-        const data = await res.json();
-        renderState(data);
+        renderState(await res.json());
       } catch (e) {}
     }
 
@@ -429,11 +315,24 @@
       renderState(await res.json());
     }
 
+    async function pickAugment(name, action = 'toggle') {
+      const res = await fetch('/api/pick_augment', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({augment_name: name, action}),
+      });
+      renderState(await res.json());
+    }
+
+    async function syncItemSet() {
+      const res = await fetch('/api/sync_items', {method: 'POST'});
+      const d = await res.json();
+      if (d.state) renderState(d.state);
+    }
+
     async function triggerScan(mode) {
       document.getElementById('statusText').textContent = mode === 'mock' ? '正在模拟自动识别...' : '正在截屏识别...';
-      if (mode === 'mock' && window.pywebview && !isMini) {
-        toggleMini();
-      }
+      if (mode === 'mock' && window.pywebview && !isMini) toggleMini();
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -446,7 +345,8 @@
       currentState = s;
       const dot = document.getElementById('pulseDot');
       dot.className = s.in_game ? 'pulse-dot ingame' : 'pulse-dot';
-      document.getElementById('brandTitle').textContent = isMini ? `HEXBOX · ${s.hero_name}` : (s.in_game ? 'HEXBOX · 对局同步中' : 'HEXBOX · 自动监听');
+      const phaseLabel = s.gameflow_phase && s.gameflow_phase !== 'None' ? s.gameflow_phase : (s.in_game ? 'InProgress' : '待命');
+      document.getElementById('brandTitle').textContent = isMini ? `HEXBOX · ${s.hero_name}` : `HEXBOX · ${phaseLabel}`;
 
       const sel = document.getElementById('heroSelect');
       if (sel.options.length === 0 && s.champions) {
@@ -459,24 +359,38 @@
       }
       if (sel.value !== s.hero_name) sel.value = s.hero_name;
 
-      document.querySelectorAll('#stagePills .pill').forEach(btn => {
-        btn.classList.toggle('active', Number(btn.dataset.stage) === s.stage);
-      });
-      document.querySelectorAll('#compPills .pill').forEach(btn => {
-        btn.classList.toggle('comp-active', btn.dataset.comp === s.enemy_comp);
-      });
+      document.querySelectorAll('#stagePills .pill').forEach(btn => btn.classList.toggle('active', Number(btn.dataset.stage) === s.stage));
+      document.querySelectorAll('#compPills .pill').forEach(btn => btn.classList.toggle('comp-active', btn.dataset.comp === s.enemy_comp));
 
       document.getElementById('autoWatchChk').checked = s.auto_watch;
       document.getElementById('autoCollapseChk').checked = s.auto_collapse;
       document.getElementById('enemyPreview').textContent = s.enemy_champions && s.enemy_champions.length ? `敌方: ${s.enemy_champions.slice(0,3).join('/')}...` : '';
       document.getElementById('statusText').textContent = s.status_text;
-      document.getElementById('patchBadge').textContent = `Patch ${s.patch}`;
 
-      renderCards(s.recommendations || []);
+      const t = s.telemetry || {};
+      document.getElementById('telemetryText').textContent = `v${s.patch} · ${t.last_ocr_ms || 0}ms · ${s.signal_source}`;
+
+      // Picked bar
+      const picked = s.picked_augments || [];
+      document.getElementById('pickedBar').innerHTML = picked.length
+        ? `<span>已选强化:</span>` + picked.map(n => `<span class="picked-chip" onclick="pickAugment('${n}')">${n} ✕</span>`).join('') + `<span class="link-btn" onclick="pickAugment('', 'clear')">清空</span>`
+        : `<span>已选强化: 暂无（点击下方卡片【+ 选定】可记录并联动重掷计算）</span>`;
+
+      // Reroll advice
+      const rb = document.getElementById('rerollBanner');
+      if (s.reroll_advice) {
+        rb.style.display = 'flex';
+        rb.className = s.reroll_advice.recommend_reroll ? 'reroll-banner warn' : 'reroll-banner';
+        rb.innerHTML = `<span><b>重掷分析</b>：${s.reroll_advice.summary}</span><span>期望变化 ${s.reroll_advice.expected_gain >= 0 ? '+' : ''}${s.reroll_advice.expected_gain}</span>`;
+      } else {
+        rb.style.display = 'none';
+      }
+
+      renderCards(s.recommendations || [], picked);
       renderHeroGuide(s.hero_guide);
     }
 
-    function renderCards(recs) {
+    function renderCards(recs, picked) {
       const box = document.getElementById('cardsContainer');
       if (!recs.length) return;
       box.innerHTML = recs.map(r => {
@@ -484,6 +398,7 @@
         const matchPct = (r.matchup_delta * 100).toFixed(2);
         const shiftCls = r.stage_shift >= 0 ? 'pos' : 'neg';
         const matchCls = r.matchup_delta >= 0 ? 'pos' : 'neg';
+        const isPicked = picked.includes(r.augment_name);
         const link = r.insight_url ? `<a class="link-btn" target="_blank" href="${r.insight_url}">百科 ↗</a>` : '';
         return `
           <div class="aug-card rarity-${r.rarity} ${r.is_best ? 'best' : ''}">
@@ -493,6 +408,7 @@
                 <span class="aug-name">${r.augment_name}</span>
               </div>
               <div class="aug-score-box">
+                <button class="pick-btn" onclick="pickAugment('${r.augment_name}')">${isPicked ? '✓ 已选' : '+ 选定'}</button>
                 ${link}
                 <span class="aug-score">${r.score.toFixed(1)}</span>
               </div>
@@ -518,9 +434,10 @@
       link.style.display = g.insight_url ? 'inline-block' : 'none';
 
       document.getElementById('starterRow').innerHTML = `<span style="color:var(--muted)">出门:</span>` +
-        (g.starter_items || []).map(i => `<span class="item-chip">${i}</span>`).join('');
+        (g.starter_items || []).map(i => `<span class="item-chip">${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`).join('');
+      const totalStr = g.core_total_gold ? ` <span style="color:var(--gold);margin-left:4px">(总价 ${g.core_total_gold.toLocaleString()}g)</span>` : '';
       document.getElementById('coreRow').innerHTML = `<span style="color:var(--muted)">核心:</span>` +
-        (g.core_items || []).map(i => `<span class="item-chip">${i}</span>`).join('<span style="color:var(--gold)">→</span>');
+        (g.core_items || []).map(i => `<span class="item-chip">${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`).join('<span style="color:var(--gold)">→</span>') + totalStr;
 
       document.getElementById('skillOrderText').textContent = `加点推荐：主副 ${g.skill_order}`;
       const seq = (g.skill_seq || '').split('');
@@ -531,9 +448,7 @@
       isMini = !isMini;
       document.body.classList.toggle('mini', isMini);
       document.getElementById('miniBtn').textContent = isMini ? '展开' : '收起';
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.set_mini(isMini);
-      }
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.set_mini(isMini);
       if (currentState) renderState(currentState);
     }
 
@@ -545,20 +460,20 @@
     }
 
     function closeApp() {
-      if (window.pywebview && window.pywebview.api) {
-        window.pywebview.api.close_app();
-      } else {
-        window.close();
-      }
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.close_app();
+      else window.close();
     }
 
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
     function openBenchmarkModal() {
       document.getElementById('benchTitle').textContent = `${currentState ? currentState.hero_name : ''} · 全服表现分位`;
       document.getElementById('benchModal').classList.add('open');
       calcBenchmark();
     }
-    function closeBenchmarkModal() {
-      document.getElementById('benchModal').classList.remove('open');
+    async function openDiagModal() {
+      document.getElementById('diagModal').classList.add('open');
+      const res = await fetch('/api/diagnostics');
+      document.getElementById('diagBox').textContent = JSON.stringify(await res.json(), null, 2);
     }
     async function calcBenchmark() {
       const res = await fetch('/api/benchmark', {

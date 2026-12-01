@@ -1,41 +1,98 @@
-"""Native WebView2 desktop shell (pywebview) for the HexBox Web UI."""
+"""Native WebView2 desktop shell (pywebview) with global hotkeys (F8/F9) for HexBox Web UI."""
 
 from __future__ import annotations
 
+import ctypes
+from ctypes import wintypes
+import queue
+import threading
 import time
 import urllib.request
 
 import webview
+from ocr_engine import capture_fullscreen
 
 from web_server import STATE, start_background_server, stop_background_watcher
 
 
-FULL_WIDTH = 560
-FULL_HEIGHT = 720
-MINI_WIDTH = 270
+FULL_WIDTH = 580
+FULL_HEIGHT = 760
+MINI_WIDTH = 280
 MINI_HEIGHT = 42
+
+WM_HOTKEY = 0x0312
+VK_F8 = 0x77
+VK_F9 = 0x78
 
 
 class DesktopBridge:
-    """JS-to-Python bridge exposed to the WebView frontend."""
+    """JS-to-Python bridge exposed to the WebView frontend.
+
+    All window mutations are dispatched asynchronously via a dedicated queue
+    so js_api calls return immediately and never deadlock WinForms/WebView2.
+    """
 
     def __init__(self) -> None:
-        self.window: webview.Window | None = None
+        self._window: webview.Window | None = None
+        self._is_mini = False
+        self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
+
+    def _enqueue(self, action: str, payload: object = None) -> None:
+        self._ui_queue.put((action, payload))
 
     def set_mini(self, mini: bool) -> None:
-        if not self.window:
-            return
-        if mini:
-            self.window.resize(MINI_WIDTH, MINI_HEIGHT)
-        else:
-            self.window.resize(FULL_WIDTH, FULL_HEIGHT)
-            self.window.show()
-            self.window.restore()
+        self._enqueue("set_mini", bool(mini))
 
     def close_app(self) -> None:
         stop_background_watcher()
-        if self.window:
-            self.window.destroy()
+        self._enqueue("close", None)
+
+    def _apply_mini(self, mini: bool) -> None:
+        if not self._window or self._is_mini == mini:
+            return
+        self._is_mini = mini
+        if mini:
+            self._window.resize(MINI_WIDTH, MINI_HEIGHT)
+        else:
+            self._window.resize(FULL_WIDTH, FULL_HEIGHT)
+            self._window.show()
+            self._window.restore()
+
+    def _eval_popup_state(self, expand: bool) -> None:
+        if not self._window:
+            return
+        try:
+            self._window.evaluate_js(f"window.setPopupState && window.setPopupState({str(expand).lower()});")
+        except Exception:
+            pass
+
+    def _start_ui_dispatcher(self) -> None:
+        def _loop() -> None:
+            while True:
+                action, payload = self._ui_queue.get()
+                if action == "stop":
+                    break
+                try:
+                    if action == "set_mini":
+                        self._apply_mini(bool(payload))
+                    elif action == "popup":
+                        expand = bool(payload)
+                        self._apply_mini(not expand)
+                        self._eval_popup_state(expand)
+                    elif action == "hotkey_toggle":
+                        target_expand = self._is_mini
+                        self._apply_mini(not target_expand)
+                        self._eval_popup_state(target_expand)
+                    elif action == "close":
+                        # Yield briefly so the pending js_api call returns to WebView2 first.
+                        time.sleep(0.05)
+                        if self._window:
+                            self._window.destroy()
+                        break
+                except Exception:
+                    pass
+
+        threading.Thread(target=_loop, daemon=True).start()
 
 
 def _wait_server(url: str, timeout: float = 5.0) -> None:
@@ -46,6 +103,42 @@ def _wait_server(url: str, timeout: float = 5.0) -> None:
                 return
         except Exception:
             time.sleep(0.1)
+
+
+def _run_hotkey_scan() -> None:
+    with STATE.lock:
+        if STATE.busy:
+            return
+        STATE.busy = True
+    try:
+        img = capture_fullscreen()
+        STATE.run_ocr_on_image(img, min_confidence=45.0, title_crop_only=False, auto_popup=True)
+    except Exception:
+        pass
+    finally:
+        with STATE.lock:
+            STATE.busy = False
+
+
+def _start_global_hotkeys(bridge: DesktopBridge) -> None:
+    """Register F8 (toggle mini/expand) and F9 (instant scan) using Windows RegisterHotKey."""
+    def hotkey_loop() -> None:
+        user32 = ctypes.windll.user32
+        user32.RegisterHotKey(None, 1, 0, VK_F8)
+        user32.RegisterHotKey(None, 2, 0, VK_F9)
+        msg = wintypes.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+                if msg.message == WM_HOTKEY:
+                    if msg.wParam == 1:
+                        bridge._enqueue("hotkey_toggle", None)
+                    elif msg.wParam == 2:
+                        threading.Thread(target=_run_hotkey_scan, daemon=True).start()
+        finally:
+            user32.UnregisterHotKey(None, 1)
+            user32.UnregisterHotKey(None, 2)
+
+    threading.Thread(target=hotkey_loop, daemon=True).start()
 
 
 def main() -> None:
@@ -66,20 +159,19 @@ def main() -> None:
         easy_drag=False,
         js_api=bridge,
     )
-    bridge.window = window
+    bridge._window = window
+    bridge._start_ui_dispatcher()
 
     def on_popup_signal(expand: bool) -> None:
-        bridge.set_mini(not expand)
-        try:
-            window.evaluate_js(f"window.setPopupState && window.setPopupState({str(expand).lower()});")
-        except Exception:
-            pass
+        bridge._enqueue("popup", expand)
 
     STATE.popup_callback = on_popup_signal
+    _start_global_hotkeys(bridge)
     try:
         webview.start(gui="edgechromium")
     finally:
         stop_background_watcher()
+        bridge._enqueue("stop", None)
 
 
 if __name__ == "__main__":

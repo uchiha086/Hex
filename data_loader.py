@@ -22,9 +22,12 @@ class HexDataset:
     aliases: dict[str, str] = field(default_factory=dict)
     champions: dict[str, dict[str, Any]] = field(default_factory=dict)
     hero_name_to_id: dict[str, str] = field(default_factory=dict)
+    hero_id_to_name: dict[str, str] = field(default_factory=dict)
     stage_shifts: dict[tuple[str, int], float] = field(default_factory=dict)
+    stage_shift_vars: dict[tuple[str, int], float] = field(default_factory=dict)
     formula_items: dict[str, dict[str, Any]] = field(default_factory=dict)
     skill_orders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    item_prices: dict[str, int] = field(default_factory=dict)
     resolution_presets: dict[tuple[int, int], list[tuple[int, int, int, int]]] = field(default_factory=dict)
     hero_damage_profile: dict[str, dict[str, float]] = field(default_factory=dict)
     matchup_deltas: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)
@@ -98,8 +101,11 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
         name = row.get("name")
         stage = row.get("stage")
         shift = row.get("shift")
+        shift_var = row.get("shiftVar")
         if name and isinstance(stage, int) and isinstance(shift, (int, float)):
             dataset.stage_shifts[(name, stage)] = float(shift)
+            if isinstance(shift_var, (int, float)):
+                dataset.stage_shift_vars[(name, stage)] = float(shift_var)
 
     formula_raw = _read_json(data_dir / "hero_formula_items.json", {})
     skill_raw = _read_json(data_dir / "hero_skill_orders.json", {}).get("champions", {})
@@ -110,8 +116,14 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
             dataset.formula_items[hero_name] = item
             if hero_id:
                 dataset.hero_name_to_id[hero_name] = hero_id
+                dataset.hero_id_to_name[hero_id] = hero_name
                 if hero_id in skill_raw:
                     dataset.skill_orders[hero_name] = skill_raw[hero_id]
+
+    prices_raw = _read_json(data_dir / "item_prices_v1.json", {})
+    for item_id, pinfo in prices_raw.get("items", {}).items():
+        if isinstance(pinfo, dict) and "total" in pinfo:
+            dataset.item_prices[str(item_id)] = int(pinfo["total"])
 
     # Resolution presets for exact augment title box coordinates
     for preset in _read_json(data_dir / "augment_presets.json", []):
