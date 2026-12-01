@@ -42,6 +42,8 @@ class LiveGameState:
     game_time_sec: float = 0.0
     level: int = 1
     enemy_champions: list[str] = field(default_factory=list)
+    bench_champions: list[str] = field(default_factory=list)
+    ally_champions: list[str] = field(default_factory=list)
 
 
 def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | None:
@@ -135,15 +137,28 @@ def fetch_live_game_state(timeout: float = 0.4, hero_id_to_name: dict[str, str] 
         phase = str(_lcu_request(creds, "GET", "/lol-gameflow/v1/gameflow-phase") or "None")
         champ_id: str | None = None
         champ_name: str | None = None
+        bench_names: list[str] = []
+        ally_names: list[str] = []
         if phase == "ChampSelect":
             session = _lcu_request(creds, "GET", "/lol-champ-select/v1/session") or {}
             local_cell = session.get("localPlayerCellId")
             for p in session.get("myTeam", []):
-                if p.get("cellId") == local_cell and p.get("championId"):
-                    champ_id = str(p["championId"])
-                    if hero_id_to_name:
-                        champ_name = hero_id_to_name.get(champ_id)
-                    break
+                cid = p.get("championId")
+                if not cid:
+                    continue
+                cid_str = str(cid)
+                cname = hero_id_to_name.get(cid_str) if hero_id_to_name else None
+                if p.get("cellId") == local_cell:
+                    champ_id = cid_str
+                    champ_name = cname
+                elif cname:
+                    ally_names.append(cname)
+            for b in session.get("benchChampions", []):
+                bcid = b.get("championId")
+                if bcid and hero_id_to_name:
+                    bname = hero_id_to_name.get(str(bcid))
+                    if bname and bname not in bench_names:
+                        bench_names.append(bname)
         return LiveGameState(
             in_game=phase == "InProgress",
             signal_source="direct_lcu",
@@ -151,6 +166,8 @@ def fetch_live_game_state(timeout: float = 0.4, hero_id_to_name: dict[str, str] 
             lcu_connected=True,
             champion_name=champ_name,
             champion_id=champ_id,
+            bench_champions=bench_names,
+            ally_champions=ally_names,
         )
     except Exception:
         return LiveGameState(in_game=False)
@@ -217,3 +234,31 @@ def infer_stage_from_level(level: int) -> int:
     if level < 15:
         return 3
     return 4
+
+
+def fetch_postgame_stats(hero_id_to_name: dict[str, str] | None = None) -> dict[str, Any] | None:
+    """Fetch local player's end-of-game stats from LCU /lol-end-of-game/v1/eog-stats-block."""
+    creds = discover_lcu_credentials()
+    if creds is None:
+        return None
+    try:
+        block = _lcu_request(creds, "GET", "/lol-end-of-game/v1/eog-stats-block", timeout=1.2)
+        if not isinstance(block, dict):
+            return None
+        game_len_sec = float(block.get("gameLength") or 0.0)
+        if game_len_sec <= 60.0:
+            return None
+        local = block.get("localPlayer") or {}
+        stats = local.get("stats") or {}
+        cid = str(local.get("championId") or "")
+        hero_name = hero_id_to_name.get(cid) if (hero_id_to_name and cid) else None
+        return {
+            "game_id": block.get("gameId"),
+            "hero_name": hero_name,
+            "minutes": round(game_len_sec / 60.0, 2),
+            "damage": float(stats.get("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS") or 0.0),
+            "taken": float(stats.get("TOTAL_DAMAGE_TAKEN") or 0.0),
+            "heal": float(stats.get("TOTAL_HEAL") or 0.0),
+        }
+    except Exception:
+        return None

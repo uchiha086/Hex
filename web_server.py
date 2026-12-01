@@ -16,17 +16,20 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
+from config_store import load_config, save_config
 from data_loader import load_dataset
 from generate_test_shot import create_mock_screenshot
-from lcu_client import fetch_live_game_state, infer_stage_from_level, sync_item_set_to_lcu
-from ocr_engine import AugmentOcrEngine, capture_fullscreen
+from lcu_client import fetch_live_game_state, fetch_postgame_stats, infer_stage_from_level, sync_item_set_to_lcu
+from ocr_engine import AugmentOcrEngine, capture_game_or_fullscreen
 from recommender import (
     classify_enemy_comp,
     estimate_reroll_gain,
     evaluate_postgame_benchmark,
     get_hero_guide,
+    get_pregame_hero_insights,
     score_augments,
 )
+from window_tracker import is_lol_game_foreground
 
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -48,21 +51,30 @@ class HexServiceState:
         self.stage = 1
         self.enemy_comp = "balanced"
         self.enemy_champions: list[str] = []
+        self.bench_champions: list[str] = []
+        self.ally_champions: list[str] = []
         self.picked_augments: list[str] = []
         self.in_game = False
         self.lcu_connected = False
         self.gameflow_phase = "None"
         self.signal_source = "manual"
-        self.auto_watch = True
-        self.auto_collapse = True
+        cfg = load_config()
+        self.auto_watch = bool(cfg.get("auto_watch", True))
+        self.auto_collapse = bool(cfg.get("auto_collapse", True))
+        self.overlay_enabled = bool(cfg.get("overlay_enabled", True))
+        self.only_in_game_watch = bool(cfg.get("only_in_game_watch", True))
         self.recommendations: list[dict[str, Any]] = []
         self.reroll_advice: dict[str, Any] | None = None
+        self.last_postgame_eval: dict[str, Any] | None = None
+        self._last_eog_game_id: Any = None
         self.detector_source = "-"
         self.status_text = f"自动监听中 · 数据包 v{self.dataset.patch}"
         self.last_signature: tuple[str, ...] | None = None
+        self.hit_streak = 0
         self.miss_streak = 0
         self.busy = False
         self.popup_callback: Callable[[bool], None] | None = None
+        self.overlay_callback: Callable[..., None] | None = None
 
         # Telemetry metrics
         self.scan_count = 0
@@ -96,6 +108,14 @@ class HexServiceState:
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             guide = get_hero_guide(self.dataset, self.hero_name)
+            pregame = get_pregame_hero_insights(
+                self.dataset,
+                self.hero_name,
+                stage=self.stage,
+                enemy_comp=self.enemy_comp,
+                bench_champions=self.bench_champions,
+                ally_champions=self.ally_champions,
+            )
             empty_rate = round((self.empty_frames / self.scan_count) * 100.0, 1) if self.scan_count else 0.0
             return {
                 "patch": self.dataset.patch,
@@ -104,6 +124,8 @@ class HexServiceState:
                 "stage": self.stage,
                 "enemy_comp": self.enemy_comp,
                 "enemy_champions": self.enemy_champions,
+                "bench_champions": self.bench_champions,
+                "ally_champions": self.ally_champions,
                 "picked_augments": self.picked_augments,
                 "in_game": self.in_game,
                 "lcu_connected": self.lcu_connected,
@@ -111,11 +133,15 @@ class HexServiceState:
                 "signal_source": self.signal_source,
                 "auto_watch": self.auto_watch,
                 "auto_collapse": self.auto_collapse,
+                "overlay_enabled": self.overlay_enabled,
+                "only_in_game_watch": self.only_in_game_watch,
                 "recommendations": self.recommendations,
                 "reroll_advice": self.reroll_advice,
+                "last_postgame_eval": self.last_postgame_eval,
                 "detector_source": self.detector_source,
                 "status_text": self.status_text,
                 "hero_guide": asdict(guide),
+                "pregame_insights": asdict(pregame),
                 "telemetry": {
                     "scan_count": self.scan_count,
                     "empty_frames": self.empty_frames,
@@ -131,6 +157,8 @@ class HexServiceState:
         min_confidence: float = 45.0,
         title_crop_only: bool = False,
         auto_popup: bool = False,
+        origin: tuple[int, int] = (0, 0),
+        bound_to_game: bool = False,
     ) -> list[dict[str, Any]]:
         t0 = time.perf_counter()
         engine = self.get_engine()
@@ -152,10 +180,15 @@ class HexServiceState:
         with self.lock:
             self.recommendations = rec_dicts
             self.reroll_advice = self._recompute_reroll(rec_dicts)
+            reroll_adv = self.reroll_advice
+            overlay_on = self.overlay_enabled
             self.detector_source = source
             self.status_text = (
                 f"{'自动弹窗' if auto_popup else '识别完成'}（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(rec_dicts)} 张卡片"
             )
+        if self.overlay_callback and overlay_on:
+            box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
+            self.overlay_callback(rec_dicts, box_dicts, img.size, origin, bound_to_game, reroll_adv)
         if auto_popup and rec_dicts and self.popup_callback:
             self.popup_callback(True)
         return rec_dicts
@@ -179,33 +212,64 @@ def _watcher_loop() -> None:
                 STATE.signal_source = live.signal_source
             if live.champion_name and live.champion_name in STATE.dataset.champions:
                 STATE.hero_name = live.champion_name
+            STATE.bench_champions = live.bench_champions
+            STATE.ally_champions = live.ally_champions
             if live.in_game:
                 STATE.stage = infer_stage_from_level(live.level)
                 STATE.enemy_champions = live.enemy_champions
                 STATE.enemy_comp = classify_enemy_comp(STATE.dataset, live.enemy_champions)
             auto_watch = STATE.auto_watch
             auto_collapse = STATE.auto_collapse
+            overlay_on = STATE.overlay_enabled
+            only_in_game = STATE.only_in_game_watch
             busy = STATE.busy
+
+        # Auto-fetch post-game stats once when entering EndOfGame / PreEndOfGame
+        if live.gameflow_phase in ("EndOfGame", "PreEndOfGame"):
+            eog = fetch_postgame_stats(hero_id_to_name=STATE.dataset.hero_id_to_name)
+            if eog and eog.get("game_id") != STATE._last_eog_game_id:
+                STATE._last_eog_game_id = eog.get("game_id")
+                eog_hero = eog.get("hero_name") or STATE.hero_name
+                ev = evaluate_postgame_benchmark(
+                    STATE.dataset,
+                    eog_hero,
+                    eog["minutes"],
+                    eog["damage"],
+                    eog["taken"],
+                    eog["heal"],
+                )
+                if ev is not None:
+                    with STATE.lock:
+                        STATE.last_postgame_eval = asdict(ev)
+                        STATE.status_text = f"已自动同步赛后表现分位 · {ev.hero_name}"
 
         if not auto_watch or busy:
             continue
+        if only_in_game and not live.in_game and not is_lol_game_foreground():
+            continue
         try:
             t0 = time.perf_counter()
-            img = capture_fullscreen()
+            img, origin, bound_to_game = capture_game_or_fullscreen()
             engine = STATE.get_engine()
-            matched, boxes = engine.recognize_image(img, min_confidence=65.0, title_crop_only=True)
+            matched, boxes = engine.recognize_image(img, min_confidence=68.0, title_crop_only=True)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            distinct_count = len({m["augment_name"] for m in matched})
             with STATE.lock:
                 STATE.scan_count += 1
                 STATE.last_ocr_ms = elapsed_ms
-                if len(matched) < 2:
+                if distinct_count < 2:
                     STATE.empty_frames += 1
 
-            if len(matched) >= 2:
+            if distinct_count >= 2:
                 STATE.miss_streak = 0
                 sig = tuple(m["augment_name"] for m in matched)
-                if sig != STATE.last_signature:
+                if sig == STATE.last_signature:
+                    STATE.hit_streak += 1
+                else:
                     STATE.last_signature = sig
+                    STATE.hit_streak = 1
+
+                if STATE.hit_streak == 2:
                     with STATE.lock:
                         hero = STATE.hero_name
                         stage = STATE.stage
@@ -215,15 +279,22 @@ def _watcher_loop() -> None:
                     with STATE.lock:
                         STATE.recommendations = recs
                         STATE.reroll_advice = STATE._recompute_reroll(recs)
+                        reroll_adv = STATE.reroll_advice
                         STATE.detector_source = source
                         STATE.status_text = f"自动识别弹窗（{source} · {elapsed_ms:.0f}ms）· 匹配 {len(recs)} 张卡片"
+                    if STATE.overlay_callback and overlay_on:
+                        box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
+                        STATE.overlay_callback(recs, box_dicts, img.size, origin, bound_to_game, reroll_adv)
                     if STATE.popup_callback:
                         STATE.popup_callback(True)
             else:
+                STATE.hit_streak = 0
                 if STATE.last_signature is not None:
                     STATE.miss_streak += 1
                     if auto_collapse and STATE.miss_streak >= 3:
                         STATE.last_signature = None
+                        if STATE.overlay_callback:
+                            STATE.overlay_callback([], [], img.size, origin, bound_to_game, None)
                         if STATE.popup_callback:
                             STATE.popup_callback(False)
         except Exception:
@@ -251,6 +322,19 @@ async def api_settings(request: Request) -> JSONResponse:
             STATE.auto_watch = bool(body["auto_watch"])
         if "auto_collapse" in body:
             STATE.auto_collapse = bool(body["auto_collapse"])
+        if "overlay_enabled" in body:
+            STATE.overlay_enabled = bool(body["overlay_enabled"])
+            if not STATE.overlay_enabled and STATE.overlay_callback:
+                STATE.overlay_callback([], [], (1, 1), (0, 0), False, None)
+        if "only_in_game_watch" in body:
+            STATE.only_in_game_watch = bool(body["only_in_game_watch"])
+        if any(k in body for k in ("auto_watch", "auto_collapse", "overlay_enabled", "only_in_game_watch")):
+            save_config({
+                "auto_watch": STATE.auto_watch,
+                "auto_collapse": STATE.auto_collapse,
+                "overlay_enabled": STATE.overlay_enabled,
+                "only_in_game_watch": STATE.only_in_game_watch,
+            })
         if STATE.recommendations:
             matched = [
                 {
@@ -311,8 +395,15 @@ async def api_scan(request: Request) -> JSONResponse:
                 img = Image.open(mock_path).convert("RGB")
                 STATE.run_ocr_on_image(img, min_confidence=45.0, title_crop_only=False, auto_popup=True)
             else:
-                img = capture_fullscreen()
-                STATE.run_ocr_on_image(img, min_confidence=45.0, title_crop_only=False, auto_popup=False)
+                img, origin, bound_to_game = capture_game_or_fullscreen()
+                STATE.run_ocr_on_image(
+                    img,
+                    min_confidence=45.0,
+                    title_crop_only=False,
+                    auto_popup=False,
+                    origin=origin,
+                    bound_to_game=bound_to_game,
+                )
 
         await anyio.to_thread.run_sync(_do_scan)
     finally:

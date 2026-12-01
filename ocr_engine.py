@@ -7,7 +7,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 import numpy as np
-from PIL import Image, ImageGrab
+from PIL import Image, ImageGrab, ImageOps
 
 try:
     import mss
@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover
 
 from card_detector import CardBox, CardDetector, is_onnxruntime_safe
 from data_loader import HexDataset
+from window_tracker import get_lol_game_client_rect
 
 
 def capture_fullscreen() -> Image.Image:
@@ -32,6 +33,29 @@ def capture_fullscreen() -> Image.Image:
             shot = sct.grab(monitor)
             return Image.frombytes("RGB", shot.size, shot.rgb)
     return ImageGrab.grab().convert("RGB")
+
+
+def capture_game_or_fullscreen() -> tuple[Image.Image, tuple[int, int], bool]:
+    """Capture League game client rect if running (supports windowed/multi-monitor), else primary screen."""
+    rect = get_lol_game_client_rect()
+    if rect is not None and rect.width >= 320 and rect.height >= 240:
+        if mss is not None:
+            with mss.mss() as sct:
+                region = {"left": rect.left, "top": rect.top, "width": rect.width, "height": rect.height}
+                shot = sct.grab(region)
+                return Image.frombytes("RGB", shot.size, shot.rgb), (rect.left, rect.top), True
+        img = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom)).convert("RGB")
+        return img, (rect.left, rect.top), True
+    return capture_fullscreen(), (0, 0), False
+
+
+def _preprocess_crop(crop: Image.Image) -> Image.Image:
+    """Upscale tiny crops and apply mild autocontrast for clearer Chinese OCR on glowing cards."""
+    rgb = crop.convert("RGB")
+    if rgb.height < 64 and rgb.width > 0 and rgb.height > 0:
+        scale = min(2.0, 64.0 / rgb.height)
+        rgb = rgb.resize((int(rgb.width * scale), int(rgb.height * scale)), Image.Resampling.BICUBIC)
+    return ImageOps.autocontrast(rgb, cutoff=1)
 
 
 class _WinrtOcrBackend:
@@ -122,17 +146,42 @@ class AugmentOcrEngine:
         min_confidence: float = 45.0,
         title_crop_only: bool = False,
     ) -> tuple[list[dict[str, Any]], list[CardBox]]:
-        """Detect 3 cards via preset rects first (if available), then grid fallback."""
+        """Detect 3 cards via preset rects first, supplementing missing slots from grid/full crop."""
+        by_slot: dict[int, dict[str, Any]] = {}
+        active_boxes: list[CardBox] = []
+
         has_preset = (image.width, image.height) in self.dataset.resolution_presets
         if has_preset:
             preset_boxes = self.detector.detect(image, presets=self.dataset.resolution_presets, prefer_preset=True)
             preset_matched = self._recognize_boxes(preset_boxes, image, min_confidence=min_confidence, title_crop_only=False)
-            if len(preset_matched) >= 2:
-                return preset_matched, preset_boxes
+            for item in preset_matched:
+                by_slot[int(item["slot_index"])] = item
+            active_boxes = preset_boxes
+            if len(by_slot) >= 3:
+                return [by_slot[k] for k in sorted(by_slot)], active_boxes
 
         grid_boxes = self.detector.detect(image, presets=None, prefer_preset=False)
-        grid_matched = self._recognize_boxes(grid_boxes, image, min_confidence=min_confidence, title_crop_only=title_crop_only)
-        return grid_matched, grid_boxes
+        if not active_boxes:
+            active_boxes = grid_boxes
+
+        # Only scan slots not yet matched (or all if preset wasn't used)
+        missing_boxes = [b for b in grid_boxes if b.slot_index not in by_slot] if by_slot else grid_boxes
+        if missing_boxes:
+            grid_matched = self._recognize_boxes(missing_boxes, image, min_confidence=min_confidence, title_crop_only=title_crop_only)
+            for item in grid_matched:
+                slot = int(item["slot_index"])
+                if slot not in by_slot or item["confidence"] > by_slot[slot]["confidence"]:
+                    by_slot[slot] = item
+
+        # If 2 of 3 cards matched with title_crop_only, retry the single missing slot on full card crop
+        if title_crop_only and len(by_slot) == 2:
+            still_missing = [b for b in grid_boxes if b.slot_index not in by_slot]
+            if still_missing:
+                retry_matched = self._recognize_boxes(still_missing, image, min_confidence=min_confidence, title_crop_only=False)
+                for item in retry_matched:
+                    by_slot[int(item["slot_index"])] = item
+
+        return [by_slot[k] for k in sorted(by_slot)], active_boxes
 
     def _recognize_boxes(
         self,
@@ -141,53 +190,91 @@ class AugmentOcrEngine:
         min_confidence: float,
         title_crop_only: bool,
     ) -> list[dict[str, Any]]:
-        matched: list[dict[str, Any]] = []
+        slot_candidates: list[tuple[CardBox, list[tuple[str, float, str]]]] = []
         for box in boxes:
             crop = box.crop(image)
             if title_crop_only and box.source != "preset" and crop.height > 80:
-                crop = crop.crop((0, int(crop.height * 0.18), crop.width, int(crop.height * 0.68)))
-            lines = self.backend.recognize(crop)
-            best_name, score, raw_text = self._match_lines(lines, min_confidence=min_confidence)
-            if best_name:
-                matched.append(
-                    {
-                        "slot_index": box.slot_index,
-                        "augment_name": best_name,
-                        "confidence": score,
-                        "raw_text": raw_text,
-                        "detector_source": box.source,
-                        "ocr_backend": self.backend_name,
-                    }
-                )
+                crop = crop.crop((0, int(crop.height * 0.12), crop.width, int(crop.height * 0.72)))
+            lines = self.backend.recognize(_preprocess_crop(crop))
+            cands = self._match_lines_top_k(lines, min_confidence=min_confidence, strict=title_crop_only, k=3)
+            if cands:
+                slot_candidates.append((box, cands))
+
+        # Global greedy assignment to prevent duplicate augment names across slots
+        flat: list[tuple[float, int, CardBox, str, str]] = []
+        for box, cands in slot_candidates:
+            for name, score, raw_text in cands:
+                flat.append((score, box.slot_index, box, name, raw_text))
+        flat.sort(key=lambda x: x[0], reverse=True)
+
+        used_slots: set[int] = set()
+        used_names: set[str] = set()
+        matched: list[dict[str, Any]] = []
+        for score, slot_idx, box, name, raw_text in flat:
+            if slot_idx in used_slots or name in used_names:
+                continue
+            used_slots.add(slot_idx)
+            used_names.add(name)
+            matched.append(
+                {
+                    "slot_index": slot_idx,
+                    "augment_name": name,
+                    "confidence": score,
+                    "raw_text": raw_text,
+                    "detector_source": box.source,
+                    "ocr_backend": self.backend_name,
+                }
+            )
+        matched.sort(key=lambda m: int(m["slot_index"]))
         return matched
 
-    def _match_lines(self, lines: list[str], min_confidence: float = 45.0) -> tuple[str | None, float, str]:
+    def _match_lines(self, lines: list[str], min_confidence: float = 45.0, strict: bool = False) -> tuple[str | None, float, str]:
+        top = self._match_lines_top_k(lines, min_confidence=min_confidence, strict=strict, k=1)
+        if top:
+            return top[0]
+        return None, 0.0, " | ".join(lines) if lines else ""
+
+    def _match_lines_top_k(
+        self,
+        lines: list[str],
+        min_confidence: float = 45.0,
+        strict: bool = False,
+        k: int = 3,
+    ) -> list[tuple[str, float, str]]:
         if not lines or not self.choices:
-            return None, 0.0, ""
+            return []
 
-        best_canonical: str | None = None
-        best_score = -1.0
-        best_raw = " | ".join(lines)
+        cleaned = [ln.replace(" ", "").strip() for ln in lines if ln.strip()]
+        candidates = list(cleaned)
+        for i in range(len(cleaned) - 1):
+            joined = cleaned[i] + cleaned[i + 1]
+            if 2 <= len(joined) <= 16:
+                candidates.append(joined)
 
-        for line in lines:
-            if len(line) < 2:
+        best_by_canonical: dict[str, tuple[float, str]] = {}
+        for line in candidates:
+            if len(line) < 2 or len(line) > 16:
                 continue
             if process is not None and fuzz is not None:
-                hit = process.extractOne(line, self.choices, scorer=fuzz.WRatio)
-                if hit:
-                    matched_key, score, _ = hit
-                    if score > best_score:
-                        best_score = float(score)
-                        best_canonical = self.lookup[matched_key]
-                        best_raw = line
+                scorer = fuzz.ratio if strict else fuzz.WRatio
+                hits = process.extract(line, self.choices, scorer=scorer, limit=k)
+                for matched_key, score, _ in hits:
+                    sc = float(score)
+                    if sc >= min_confidence:
+                        canon = self.lookup[matched_key]
+                        if canon not in best_by_canonical or sc > best_by_canonical[canon][0]:
+                            best_by_canonical[canon] = (round(sc, 1), line)
             else:
                 for key in self.choices:
-                    score = SequenceMatcher(None, line, key).ratio() * 100.0
-                    if score > best_score:
-                        best_score = score
-                        best_canonical = self.lookup[key]
-                        best_raw = line
+                    sc = SequenceMatcher(None, line, key).ratio() * 100.0
+                    if sc >= min_confidence:
+                        canon = self.lookup[key]
+                        if canon not in best_by_canonical or sc > best_by_canonical[canon][0]:
+                            best_by_canonical[canon] = (round(sc, 1), line)
 
-        if best_canonical and best_score >= min_confidence:
-            return best_canonical, round(best_score, 1), best_raw
-        return None, 0.0, best_raw
+        ranked = sorted(
+            ((canon, sc, raw) for canon, (sc, raw) in best_by_canonical.items()),
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        return ranked[:k]

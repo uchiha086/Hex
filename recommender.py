@@ -46,6 +46,7 @@ class AugmentRecommendation:
     score: float
     match_confidence: float
     raw_ocr_text: str
+    hero_win_rate: float | None = None
     insight_url: str | None = None
     is_best: bool = False
 
@@ -92,6 +93,22 @@ class PostgameEval:
     heal_percentile: int | None
 
 
+@dataclass
+class PregameHeroInsights:
+    """Pre-game win-rate factors: hero rank, damage profile, comp impacts, top augments, and bench comparison."""
+
+    hero_name: str
+    win_rate: float | None
+    pick_rate: float | None
+    win_rate_rank: int | None
+    total_champions: int
+    damage_profile: dict[str, float] = field(default_factory=dict)
+    comp_impacts: list[dict[str, Any]] = field(default_factory=list)
+    top_augments: list[dict[str, Any]] = field(default_factory=list)
+    bench_ranking: list[dict[str, Any]] = field(default_factory=list)
+    ally_champions: list[str] = field(default_factory=list)
+
+
 def classify_enemy_comp(dataset: HexDataset, enemy_champions: list[str]) -> str:
     """Infer enemy damage profile ('physical', 'magic', or 'balanced') from enemy roster."""
     phys_list: list[float] = []
@@ -110,6 +127,20 @@ def classify_enemy_comp(dataset: HexDataset, enemy_champions: list[str]) -> str:
     if avg_magic - avg_phys >= 0.15:
         return "magic"
     return "balanced"
+
+
+def _estimate_hero_pick_win_rate(
+    dataset: HexDataset,
+    hero_name: str,
+    stage_shift: float,
+    matchup_delta: float,
+) -> float | None:
+    """Estimate current hero's win rate when picking an augment (base WR + matchup + stage shift)."""
+    base_wr = dataset.champions.get(hero_name, {}).get("win_rate")
+    if base_wr is None:
+        return None
+    est = max(0.0, min(1.0, float(base_wr) + matchup_delta + stage_shift))
+    return round(est, 4)
 
 
 def _compute_single_score(
@@ -156,6 +187,7 @@ def score_augments(
                 score=score,
                 match_confidence=float(card.get("confidence", 0.0)),
                 raw_ocr_text=str(card.get("raw_text", "")),
+                hero_win_rate=_estimate_hero_pick_win_rate(dataset, hero_name, shift, matchup_delta),
                 insight_url=dataset.augment_insight_urls.get(name),
             )
         )
@@ -287,4 +319,101 @@ def evaluate_postgame_benchmark(
         taken_percentile=_estimate_percentile(tpm, bench.get("taken", []), qs),
         heal_per_min=round(hpm, 1),
         heal_percentile=_estimate_percentile(hpm, bench.get("heal", []), qs),
+    )
+
+
+def get_pregame_hero_insights(
+    dataset: HexDataset,
+    hero_name: str,
+    stage: int = 1,
+    enemy_comp: str = "balanced",
+    bench_champions: list[str] | None = None,
+    ally_champions: list[str] | None = None,
+) -> PregameHeroInsights:
+    """Compute pre-game win-rate factors and bench champion comparison."""
+    champ = dataset.champions.get(hero_name, {})
+    wr = champ.get("win_rate")
+    pr = champ.get("pick_rate")
+
+    ranked_heroes = sorted(
+        (
+            (name, float(info["win_rate"]))
+            for name, info in dataset.champions.items()
+            if info.get("win_rate") is not None
+        ),
+        key=lambda x: x[1],
+        reverse=True,
+    )
+    wr_rank = next((idx + 1 for idx, (name, _) in enumerate(ranked_heroes) if name == hero_name), None)
+
+    dmg_prof = dict(dataset.hero_damage_profile.get(hero_name, {}))
+
+    # Top augments for this hero under the selected stage & enemy comp
+    aug_rows: list[dict[str, Any]] = []
+    for aug_name in dataset.augments:
+        tier, rarity, shift, matchup_delta, score = _compute_single_score(
+            dataset, aug_name, stage, hero_name, enemy_comp
+        )
+        aug_rows.append(
+            {
+                "augment_name": aug_name,
+                "tier": tier,
+                "rarity": rarity,
+                "stage_shift": shift,
+                "matchup_delta": matchup_delta,
+                "score": score,
+                "hero_win_rate": _estimate_hero_pick_win_rate(dataset, hero_name, shift, matchup_delta),
+                "insight_url": dataset.augment_insight_urls.get(aug_name),
+            }
+        )
+    aug_rows.sort(key=lambda r: (r["matchup_delta"], r["score"]), reverse=True)
+    top_augments = aug_rows[:6]
+
+    # Average top-10 augment matchup delta across each enemy comp
+    comp_impacts: list[dict[str, Any]] = []
+    for comp_key, comp_label in COMP_LABELS.items():
+        deltas = sorted(
+            (
+                float(d.get(comp_key, 0.0))
+                for (h, _aug), d in dataset.matchup_deltas.items()
+                if h == hero_name
+            ),
+            reverse=True,
+        )
+        avg_top = round((sum(deltas[:10]) / len(deltas[:10])) * 100.0, 2) if deltas else 0.0
+        comp_impacts.append({"comp": comp_key, "label": comp_label, "avg_delta_pct": avg_top})
+
+    # Bench + current hero win-rate ranking (if in ChampSelect with bench)
+    bench_pool: list[str] = []
+    for name in [hero_name, *(bench_champions or [])]:
+        if name and name in dataset.champions and name not in bench_pool:
+            bench_pool.append(name)
+
+    bench_ranking: list[dict[str, Any]] = []
+    if len(bench_pool) > 1:
+        for name in bench_pool:
+            info = dataset.champions.get(name, {})
+            b_wr = info.get("win_rate")
+            b_pr = info.get("pick_rate")
+            bench_ranking.append(
+                {
+                    "hero_name": name,
+                    "win_rate": float(b_wr) if b_wr is not None else None,
+                    "pick_rate": float(b_pr) if b_pr is not None else None,
+                    "is_current": name == hero_name,
+                }
+            )
+        bench_ranking.sort(key=lambda x: x["win_rate"] if x["win_rate"] is not None else -1.0, reverse=True)
+
+    return PregameHeroInsights(
+        hero_name=hero_name,
+        win_rate=float(wr) if wr is not None else None,
+        pick_rate=float(pr) if pr is not None else None,
+        win_rate_rank=wr_rank,
+        total_champions=len(ranked_heroes),
+        damage_profile=dmg_prof,
+        comp_impacts=comp_impacts,
+        top_augments=top_augments,
+        bench_ranking=bench_ranking,
+        ally_champions=list(ally_champions or []),
     )

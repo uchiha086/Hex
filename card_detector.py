@@ -198,11 +198,11 @@ class CardDetector:
 
     @staticmethod
     def fallback_grid_boxes(width: int, height: int) -> list[CardBox]:
-        """Standard 3-card centered ARAM augment layout ratios."""
+        """Standard 3-card centered ARAM augment layout ratios with safe margins."""
         regions: Iterable[tuple[float, float, float, float]] = (
-            (0.16, 0.22, 0.37, 0.78),
-            (0.395, 0.22, 0.605, 0.78),
-            (0.63, 0.22, 0.84, 0.78),
+            (0.14, 0.20, 0.38, 0.80),
+            (0.385, 0.20, 0.615, 0.80),
+            (0.62, 0.20, 0.86, 0.80),
         )
         return [
             CardBox(

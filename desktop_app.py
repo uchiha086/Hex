@@ -10,7 +10,8 @@ import time
 import urllib.request
 
 import webview
-from ocr_engine import capture_fullscreen
+from card_overlay import HexCardOverlay
+from ocr_engine import capture_game_or_fullscreen
 
 from web_server import STATE, start_background_server, stop_background_watcher
 
@@ -111,8 +112,15 @@ def _run_hotkey_scan() -> None:
             return
         STATE.busy = True
     try:
-        img = capture_fullscreen()
-        STATE.run_ocr_on_image(img, min_confidence=45.0, title_crop_only=False, auto_popup=True)
+        img, origin, bound_to_game = capture_game_or_fullscreen()
+        STATE.run_ocr_on_image(
+            img,
+            min_confidence=45.0,
+            title_crop_only=False,
+            auto_popup=True,
+            origin=origin,
+            bound_to_game=bound_to_game,
+        )
     except Exception:
         pass
     finally:
@@ -165,12 +173,16 @@ def main() -> None:
     def on_popup_signal(expand: bool) -> None:
         bridge._enqueue("popup", expand)
 
+    overlay = HexCardOverlay()
+    overlay.start()
+    STATE.overlay_callback = overlay.update
     STATE.popup_callback = on_popup_signal
     _start_global_hotkeys(bridge)
     try:
         webview.start(gui="edgechromium")
     finally:
         stop_background_watcher()
+        overlay.stop()
         bridge._enqueue("stop", None)
 
 
