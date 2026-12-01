@@ -176,6 +176,7 @@ def main() -> None:
     overlay = HexCardOverlay()
     overlay.start()
     STATE.overlay_callback = overlay.update
+    STATE.champ_select_overlay_callback = overlay.update_champ_select
     STATE.popup_callback = on_popup_signal
     _start_global_hotkeys(bridge)
     try:

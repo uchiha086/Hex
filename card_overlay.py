@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from typing import Any
 
-from window_tracker import is_lol_game_foreground
+from window_tracker import get_lol_client_rect, is_lol_client_or_hexbox_foreground, is_lol_game_foreground
 
 
 GWL_EXSTYLE = -20
@@ -59,6 +59,16 @@ class HexCardOverlay:
     def hide(self) -> None:
         self._queue.put(("hide", None))
 
+    def update_champ_select(
+        self,
+        team_items: list[dict[str, Any]],
+        bench_items: list[dict[str, Any]],
+    ) -> None:
+        self._queue.put(("champ_select", (team_items, bench_items)))
+
+    def hide_champ_select(self) -> None:
+        self._queue.put(("hide_champ_select", None))
+
     def stop(self) -> None:
         self._queue.put(("stop", None))
 
@@ -66,7 +76,13 @@ class HexCardOverlay:
         root = tk.Tk()
         root.withdraw()
         badges: list[tk.Toplevel] = []
-        state = {"bound_to_game": False, "hidden_by_focus": False}
+        cs_badges: list[tk.Toplevel] = []
+        state: dict[str, Any] = {
+            "bound_to_game": False,
+            "hidden_by_focus": False,
+            "cs_hidden_by_focus": False,
+            "cs_sig": None,
+        }
 
         def _clear_badges() -> None:
             for b in badges:
@@ -77,6 +93,103 @@ class HexCardOverlay:
             badges.clear()
             state["bound_to_game"] = False
             state["hidden_by_focus"] = False
+
+        def _clear_cs_badges() -> None:
+            for b in cs_badges:
+                try:
+                    b.destroy()
+                except Exception:
+                    pass
+            cs_badges.clear()
+            state["cs_hidden_by_focus"] = False
+            state["cs_sig"] = None
+
+        def _wr_color(wr: float | None) -> tuple[str, str]:
+            if wr is None:
+                return "#785a28", "#a09b8c"
+            if wr >= 0.52:
+                return "#0ac8b9", "#0ac8b9"
+            if wr >= 0.49:
+                return "#c8aa6e", "#f0e6d2"
+            return "#e84057", "#fb7185"
+
+        def _spawn_pill(x: int, y: int, w: int, h: int, text: str, border: str, fg: str) -> tk.Toplevel:
+            win = tk.Toplevel(root)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.attributes("-alpha", 0.90)
+            win.configure(bg=border)
+            win.geometry(f"{w}x{h}+{x}+{y}")
+            inner = tk.Frame(win, bg="#061221", padx=4, pady=1)
+            inner.pack(fill="both", expand=True, padx=1, pady=1)
+            tk.Label(
+                inner,
+                text=text,
+                fg=fg,
+                bg="#061221",
+                font=("Microsoft YaHei UI", 8, "bold"),
+                anchor="center",
+            ).pack(fill="both", expand=True)
+            win.update_idletasks()
+            _make_click_through(win.winfo_id())
+            return win
+
+        def _render_champ_select(team_items: list[dict[str, Any]], bench_items: list[dict[str, Any]]) -> None:
+            if not team_items and not bench_items:
+                _clear_cs_badges()
+                return
+            rect = get_lol_client_rect()
+            if rect is None:
+                _clear_cs_badges()
+                return
+
+            sig = (
+                rect.left,
+                rect.top,
+                rect.width,
+                rect.height,
+                tuple((t.get("slot_index"), t.get("hero_name"), t.get("win_rate")) for t in team_items),
+                tuple((b.get("hero_name"), b.get("win_rate")) for b in bench_items),
+            )
+            if sig == state["cs_sig"]:
+                return
+
+            _clear_cs_badges()
+            state["cs_sig"] = sig
+            w, h = rect.width, rect.height
+
+            # 1) Teammate win-rate pills along left ChampSelect column
+            for item in team_items:
+                wr = item.get("win_rate")
+                if not item.get("hero_name") or wr is None:
+                    continue
+                slot = int(item.get("slot_index", 0))
+                rank = item.get("rank")
+                border, fg = _wr_color(wr)
+                rank_str = f" #{rank}" if rank else ""
+                prefix = "★" if item.get("is_local") else ""
+                text = f"{prefix}{wr * 100:.1f}%{rank_str}"
+                px = rect.left + int(w * 0.165)
+                py = rect.top + int(h * (0.148 + slot * 0.118))
+                cs_badges.append(_spawn_pill(px, py, 74, 22, text, border, fg))
+
+            # 2) ARAM Bench champions win-rate pills centered at top
+            n_bench = len(bench_items)
+            if n_bench > 0:
+                best_wr = max((b.get("win_rate") or -1.0) for b in bench_items)
+                pitch = int(w * 0.047)
+                pill_w = max(48, min(58, pitch - 4))
+                start_x = rect.left + (w // 2) - int((n_bench * pitch) / 2)
+                py = rect.top + int(h * 0.146)
+                for idx, item in enumerate(bench_items):
+                    wr = item.get("win_rate")
+                    if wr is None:
+                        continue
+                    is_top = wr == best_wr and best_wr > 0
+                    border, fg = ("#0ac8b9", "#0ac8b9") if is_top else _wr_color(wr)
+                    text = f"{'★' if is_top else ''}{wr * 100:.1f}%"
+                    px = start_x + idx * pitch + max(0, (pitch - pill_w) // 2)
+                    cs_badges.append(_spawn_pill(px, py, pill_w, 20, text, border, fg))
 
         def _render(
             recs: list[dict[str, Any]],
@@ -123,7 +236,7 @@ class HexCardOverlay:
                 badge_w = card_w
                 badge_h = 56
                 pos_x = x1 + max(0, ((x2 - x1) - badge_w) // 2)
-                pos_y = max(6, y1 - badge_h - 6)
+                pos_y = max(6, y1 + 6)
 
                 win = tk.Toplevel(root)
                 win.overrideredirect(True)
@@ -166,23 +279,39 @@ class HexCardOverlay:
                 badges.append(win)
 
         def _sync_focus_visibility() -> None:
-            if not badges or not state["bound_to_game"]:
-                return
-            fg = is_lol_game_foreground()
-            if not fg and not state["hidden_by_focus"]:
-                for b in badges:
-                    try:
-                        b.withdraw()
-                    except Exception:
-                        pass
-                state["hidden_by_focus"] = True
-            elif fg and state["hidden_by_focus"]:
-                for b in badges:
-                    try:
-                        b.deiconify()
-                    except Exception:
-                        pass
-                state["hidden_by_focus"] = False
+            if badges and state["bound_to_game"]:
+                fg = is_lol_game_foreground()
+                if not fg and not state["hidden_by_focus"]:
+                    for b in badges:
+                        try:
+                            b.withdraw()
+                        except Exception:
+                            pass
+                    state["hidden_by_focus"] = True
+                elif fg and state["hidden_by_focus"]:
+                    for b in badges:
+                        try:
+                            b.deiconify()
+                        except Exception:
+                            pass
+                    state["hidden_by_focus"] = False
+
+            if cs_badges:
+                cs_fg = is_lol_client_or_hexbox_foreground()
+                if not cs_fg and not state["cs_hidden_by_focus"]:
+                    for b in cs_badges:
+                        try:
+                            b.withdraw()
+                        except Exception:
+                            pass
+                    state["cs_hidden_by_focus"] = True
+                elif cs_fg and state["cs_hidden_by_focus"]:
+                    for b in cs_badges:
+                        try:
+                            b.deiconify()
+                        except Exception:
+                            pass
+                    state["cs_hidden_by_focus"] = False
 
         def _poll() -> None:
             try:
@@ -190,12 +319,17 @@ class HexCardOverlay:
                     action, payload = self._queue.get_nowait()
                     if action == "stop":
                         _clear_badges()
+                        _clear_cs_badges()
                         root.destroy()
                         return
                     if action == "hide":
                         _clear_badges()
+                    elif action == "hide_champ_select":
+                        _clear_cs_badges()
                     elif action == "update":
                         _render(*payload)
+                    elif action == "champ_select":
+                        _render_champ_select(*payload)
             except queue.Empty:
                 pass
             _sync_focus_visibility()

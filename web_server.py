@@ -75,6 +75,18 @@ class HexServiceState:
         self.busy = False
         self.popup_callback: Callable[[bool], None] | None = None
         self.overlay_callback: Callable[..., None] | None = None
+        self.champ_select_overlay_callback: Callable[[list[dict[str, Any]], list[dict[str, Any]]], None] | None = None
+
+        ranked_heroes = sorted(
+            (
+                (name, float(info["win_rate"]))
+                for name, info in self.dataset.champions.items()
+                if info.get("win_rate") is not None
+            ),
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        self.hero_wr_rank: dict[str, int] = {name: idx + 1 for idx, (name, _) in enumerate(ranked_heroes)}
 
         # Telemetry metrics
         self.scan_count = 0
@@ -189,7 +201,7 @@ class HexServiceState:
         if self.overlay_callback and overlay_on:
             box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
             self.overlay_callback(rec_dicts, box_dicts, img.size, origin, bound_to_game, reroll_adv)
-        if auto_popup and rec_dicts and self.popup_callback:
+        if auto_popup and rec_dicts and self.popup_callback and not overlay_on:
             self.popup_callback(True)
         return rec_dicts
 
@@ -223,6 +235,32 @@ def _watcher_loop() -> None:
             overlay_on = STATE.overlay_enabled
             only_in_game = STATE.only_in_game_watch
             busy = STATE.busy
+
+        # ChampSelect on-client win-rate pills (teammates + ARAM bench)
+        if STATE.champ_select_overlay_callback:
+            if live.gameflow_phase == "ChampSelect" and overlay_on:
+                team_items = []
+                for slot in live.my_team_slots:
+                    hname = slot.get("hero_name")
+                    wr = STATE.dataset.champions.get(hname, {}).get("win_rate") if hname else None
+                    team_items.append({
+                        "slot_index": slot.get("slot_index", 0),
+                        "hero_name": hname,
+                        "win_rate": float(wr) if wr is not None else None,
+                        "rank": STATE.hero_wr_rank.get(hname) if hname else None,
+                        "is_local": bool(slot.get("is_local", False)),
+                    })
+                bench_items = []
+                for bname in live.bench_champions:
+                    wr = STATE.dataset.champions.get(bname, {}).get("win_rate")
+                    bench_items.append({
+                        "hero_name": bname,
+                        "win_rate": float(wr) if wr is not None else None,
+                        "rank": STATE.hero_wr_rank.get(bname),
+                    })
+                STATE.champ_select_overlay_callback(team_items, bench_items)
+            else:
+                STATE.champ_select_overlay_callback([], [])
 
         # Auto-fetch post-game stats once when entering EndOfGame / PreEndOfGame
         if live.gameflow_phase in ("EndOfGame", "PreEndOfGame"):
@@ -285,7 +323,7 @@ def _watcher_loop() -> None:
                     if STATE.overlay_callback and overlay_on:
                         box_dicts = [{"slot_index": b.slot_index, "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2} for b in boxes]
                         STATE.overlay_callback(recs, box_dicts, img.size, origin, bound_to_game, reroll_adv)
-                    if STATE.popup_callback:
+                    if STATE.popup_callback and not overlay_on:
                         STATE.popup_callback(True)
             else:
                 STATE.hit_streak = 0
@@ -324,8 +362,11 @@ async def api_settings(request: Request) -> JSONResponse:
             STATE.auto_collapse = bool(body["auto_collapse"])
         if "overlay_enabled" in body:
             STATE.overlay_enabled = bool(body["overlay_enabled"])
-            if not STATE.overlay_enabled and STATE.overlay_callback:
-                STATE.overlay_callback([], [], (1, 1), (0, 0), False, None)
+            if not STATE.overlay_enabled:
+                if STATE.overlay_callback:
+                    STATE.overlay_callback([], [], (1, 1), (0, 0), False, None)
+                if STATE.champ_select_overlay_callback:
+                    STATE.champ_select_overlay_callback([], [])
         if "only_in_game_watch" in body:
             STATE.only_in_game_watch = bool(body["only_in_game_watch"])
         if any(k in body for k in ("auto_watch", "auto_collapse", "overlay_enabled", "only_in_game_watch")):

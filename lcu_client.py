@@ -10,6 +10,7 @@ import subprocess
 import time
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 
@@ -44,6 +45,7 @@ class LiveGameState:
     enemy_champions: list[str] = field(default_factory=list)
     bench_champions: list[str] = field(default_factory=list)
     ally_champions: list[str] = field(default_factory=list)
+    my_team_slots: list[dict[str, Any]] = field(default_factory=list)
 
 
 def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | None:
@@ -58,7 +60,8 @@ def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | No
         "powershell",
         "-NoProfile",
         "-Command",
-        "Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine",
+        "$p = Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe'\" | Select-Object -First 1 CommandLine, ExecutablePath; "
+        "if ($p) { Write-Output ($p.CommandLine); Write-Output ('EXE=' + $p.ExecutablePath) }",
     ]
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -69,12 +72,29 @@ def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | No
         return None
     port_m = re.search(r"--app-port=(\d+)", cmdline)
     tok_m = re.search(r"--remoting-auth-token=([\w-]+)", cmdline)
-    if not port_m or not tok_m:
-        _CREDS_CACHE = (now, None)
-        return None
-    creds = LcuCredentials(port=int(port_m.group(1)), token=tok_m.group(1))
-    _CREDS_CACHE = (now, creds)
-    return creds
+    if port_m and tok_m:
+        creds = LcuCredentials(port=int(port_m.group(1)), token=tok_m.group(1))
+        _CREDS_CACHE = (now, creds)
+        return creds
+
+    # Fallback: read lockfile next to LeagueClientUx.exe (works even when CommandLine is restricted)
+    exe_m = re.search(r"EXE=(.+)", cmdline)
+    if exe_m:
+        exe_path = exe_m.group(1).strip()
+        if exe_path:
+            lockfile = Path(exe_path).parent / "lockfile"
+            try:
+                if lockfile.exists():
+                    parts = lockfile.read_text(encoding="utf-8", errors="ignore").strip().split(":")
+                    if len(parts) >= 4 and parts[2].isdigit():
+                        creds = LcuCredentials(port=int(parts[2]), token=parts[3])
+                        _CREDS_CACHE = (now, creds)
+                        return creds
+            except Exception:
+                pass
+
+    _CREDS_CACHE = (now, None)
+    return None
 
 
 def _lcu_request(creds: LcuCredentials, method: str, path: str, payload: Any = None, timeout: float = 1.0) -> Any:
@@ -139,16 +159,17 @@ def fetch_live_game_state(timeout: float = 0.4, hero_id_to_name: dict[str, str] 
         champ_name: str | None = None
         bench_names: list[str] = []
         ally_names: list[str] = []
+        team_slots: list[dict[str, Any]] = []
         if phase == "ChampSelect":
             session = _lcu_request(creds, "GET", "/lol-champ-select/v1/session") or {}
             local_cell = session.get("localPlayerCellId")
-            for p in session.get("myTeam", []):
+            for idx, p in enumerate(session.get("myTeam", [])):
                 cid = p.get("championId")
-                if not cid:
-                    continue
-                cid_str = str(cid)
-                cname = hero_id_to_name.get(cid_str) if hero_id_to_name else None
-                if p.get("cellId") == local_cell:
+                cid_str = str(cid) if cid else ""
+                cname = hero_id_to_name.get(cid_str) if (hero_id_to_name and cid_str) else None
+                is_local = p.get("cellId") == local_cell
+                team_slots.append({"slot_index": idx, "hero_name": cname, "is_local": is_local})
+                if is_local and cid_str:
                     champ_id = cid_str
                     champ_name = cname
                 elif cname:
@@ -168,6 +189,7 @@ def fetch_live_game_state(timeout: float = 0.4, hero_id_to_name: dict[str, str] 
             champion_id=champ_id,
             bench_champions=bench_names,
             ally_champions=ally_names,
+            my_team_slots=team_slots,
         )
     except Exception:
         return LiveGameState(in_game=False)

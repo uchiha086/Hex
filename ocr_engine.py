@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from difflib import SequenceMatcher
+import threading
 from typing import Any
 
 import numpy as np
@@ -65,6 +66,7 @@ class _WinrtOcrBackend:
         from winrt.windows.globalization import Language
         from winrt.windows.media.ocr import OcrEngine
 
+        self._lock = threading.Lock()
         lang = Language("zh-Hans-CN")
         if OcrEngine.is_language_supported(lang):
             self.engine = OcrEngine.try_create_from_language(lang)
@@ -74,13 +76,14 @@ class _WinrtOcrBackend:
             raise RuntimeError("Windows WinRT OcrEngine initialization failed.")
 
     def recognize(self, crop: Image.Image) -> list[str]:
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(self._recognize_async(crop))
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(asyncio.run, self._recognize_async(crop)).result()
+        with self._lock:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return asyncio.run(self._recognize_async(crop))
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                return pool.submit(asyncio.run, self._recognize_async(crop)).result()
 
     async def _recognize_async(self, crop: Image.Image) -> list[str]:
         from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
