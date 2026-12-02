@@ -35,6 +35,8 @@ class HexDataset:
     benchmark_quantiles: list[float] = field(default_factory=list)
     hero_insight_urls: dict[str, str] = field(default_factory=dict)
     augment_insight_urls: dict[str, str] = field(default_factory=dict)
+    hero_augment_stats: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    augment_synergies: dict[tuple[str, str], float] = field(default_factory=dict)
 
     @property
     def augment_names(self) -> list[str]:
@@ -184,5 +186,21 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
     for a in insights_raw.get("augments", []):
         if a.get("name") and a.get("detailUrl"):
             dataset.augment_insight_urls[a["name"]] = str(a["detailUrl"])
+
+    # Load locally cached online hero x augment stats and synergy pairs (if synced previously)
+    cache_dir = (Path(os.environ.get("LOCALAPPDATA", "")) if os.environ.get("LOCALAPPDATA") else Path.home()) / "Hex" / "cache" / "online"
+    cached_ha = _read_json(cache_dir / "hero_augment_stats.json", {})
+    if isinstance(cached_ha, dict):
+        for key, val in cached_ha.items():
+            if "|" in key and isinstance(val, dict):
+                hname, aname = key.split("|", 1)
+                dataset.hero_augment_stats[(hname, aname)] = val
+    cached_syn = _read_json(cache_dir / "augment_synergies.json", {})
+    if isinstance(cached_syn, dict):
+        for key, val in cached_syn.items():
+            if "|" in key and isinstance(val, (int, float)):
+                a1, a2 = key.split("|", 1)
+                dataset.augment_synergies[(a1, a2)] = float(val)
+                dataset.augment_synergies[(a2, a1)] = float(val)
 
     return dataset

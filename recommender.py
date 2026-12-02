@@ -157,9 +157,28 @@ def _compute_synergy_bonus(
     picked_augments: list[str] | None,
 ) -> tuple[float, str, list[str]]:
     tags = extract_synergy_tags(augment_name, dataset.augments.get(augment_name))
-    if not picked_augments or not tags:
+    if not picked_augments:
         return 0.0, "", tags
 
+    # Priority 1: Real statistical synergy pairs synced from online datasets (Blitz trios / etc.)
+    stat_deltas: list[tuple[float, str]] = []
+    for picked in picked_augments:
+        if picked == augment_name:
+            continue
+        delta = dataset.augment_synergies.get((picked, augment_name))
+        if delta is not None:
+            stat_deltas.append((float(delta), picked))
+    if stat_deltas:
+        stat_deltas.sort(key=lambda x: x[0], reverse=True)
+        best_delta, best_partner = stat_deltas[0]
+        bonus = round(max(-6.0, min(10.0, best_delta * 100.0)), 2)
+        sign = "+" if best_delta >= 0 else ""
+        note = f"✦ 实测协同 {sign}{best_delta * 100:.1f}% ({best_partner})"
+        return bonus, note, tags
+
+    # Priority 2: Build-archetype keyword synergy fallback
+    if not tags:
+        return 0.0, "", tags
     matched_pairs: list[str] = []
     shared_tags: set[str] = set()
     for picked in picked_augments:
@@ -180,15 +199,36 @@ def _compute_synergy_bonus(
 def _estimate_hero_pick_win_rate(
     dataset: HexDataset,
     hero_name: str,
+    augment_name: str,
     stage_shift: float,
     matchup_delta: float,
 ) -> float | None:
-    """Estimate current hero's win rate when picking an augment (base WR + matchup + stage shift)."""
+    """Estimate current hero's win rate when picking an augment (prefers real hero x augment WR if cached)."""
     base_wr = dataset.champions.get(hero_name, {}).get("win_rate")
+    ha = dataset.hero_augment_stats.get((hero_name, augment_name))
+    if ha and ha.get("win_rate") is not None:
+        ha_wr = float(ha["win_rate"])
+        games = int(ha.get("games") or 40)
+        if base_wr is not None:
+            w = games / (games + 25.0)
+            blended = w * ha_wr + (1.0 - w) * float(base_wr)
+        else:
+            blended = ha_wr
+        return round(max(0.0, min(1.0, blended + stage_shift * 0.5 + matchup_delta * 0.5)), 4)
+
     if base_wr is None:
         return None
     est = max(0.0, min(1.0, float(base_wr) + matchup_delta + stage_shift))
     return round(est, 4)
+
+
+def _shrink_stage_shift(shift: float, shift_var: float | None) -> float:
+    """Empirical Bayes shrinkage using shiftVar so noisy low-sample shifts cannot inflate weak cards."""
+    if shift_var is None or shift_var <= 0.0:
+        return max(-0.12, min(0.12, shift))
+    prior_var = 0.0025  # ~5% std prior
+    weight = prior_var / (prior_var + float(shift_var))
+    return max(-0.12, min(0.12, shift * weight))
 
 
 def _compute_single_score(
@@ -199,13 +239,24 @@ def _compute_single_score(
     enemy_comp: str,
 ) -> tuple[int, str, float, float, float]:
     info = dataset.augments.get(augment_name, {})
-    tier = int(info.get("tier", 3))
+    ha = dataset.hero_augment_stats.get((hero_name, augment_name))
+    tier = int(ha["tier"]) if (ha and ha.get("tier") in (1, 2, 3, 4, 5)) else int(info.get("tier", 3))
     rarity = RARITY_LABEL.get(str(info.get("rarity", "黄金")), str(info.get("rarity", "黄金")))
-    shift = dataset.stage_shifts.get((augment_name, stage), 0.0)
+    raw_shift = dataset.stage_shifts.get((augment_name, stage), 0.0)
+    shift_var = dataset.stage_shift_vars.get((augment_name, stage))
+    shift = _shrink_stage_shift(raw_shift, shift_var)
     deltas = dataset.matchup_deltas.get((hero_name, augment_name), {})
-    matchup_delta = float(deltas.get(enemy_comp, 0.0))
+    matchup_delta = max(-0.10, min(0.10, float(deltas.get(enemy_comp, 0.0))))
+
+    hero_lift = 0.0
+    if ha and ha.get("win_rate") is not None:
+        base_wr = float(dataset.champions.get(hero_name, {}).get("win_rate") or 0.50)
+        games = int(ha.get("games") or 40)
+        conf = games / (games + 30.0)
+        hero_lift = max(-12.0, min(12.0, (float(ha["win_rate"]) - base_wr) * conf * 100.0))
+
     base = TIER_BASE_SCORE.get(tier, 70.0)
-    score = round(base + shift * 100.0 + matchup_delta * 100.0, 2)
+    score = round(base + shift * 100.0 + matchup_delta * 100.0 + hero_lift, 2)
     return tier, rarity, shift, matchup_delta, score
 
 
@@ -238,7 +289,7 @@ def score_augments(
                 score=score,
                 match_confidence=float(card.get("confidence", 0.0)),
                 raw_ocr_text=str(card.get("raw_text", "")),
-                hero_win_rate=_estimate_hero_pick_win_rate(dataset, hero_name, shift, matchup_delta),
+                hero_win_rate=_estimate_hero_pick_win_rate(dataset, hero_name, name, shift, matchup_delta),
                 synergy_bonus=syn_bonus,
                 synergy_note=syn_note,
                 tags=tags,
@@ -279,13 +330,13 @@ def estimate_reroll_gain(
 
     better = [s for s in pool_scores if s > best.score]
     better_prob = round(len(better) / len(pool_scores) * 100.0, 1)
-    avg_pool = sum(pool_scores) / len(pool_scores)
-    expected_gain = round(avg_pool - best.score, 2)
-    recommend_reroll = better_prob >= 45.0 and best.score < 85.0
+    # Option-value expected upside E[max(0, X - best)] when rerolling a weaker slot while keeping current best
+    expected_gain = round(sum(max(0.0, s - best.score) for s in pool_scores) / len(pool_scores), 2)
+    recommend_reroll = better_prob >= 45.0 and expected_gain >= 2.5
     summary = (
-        f"建议重掷（{target_rarity}池 {len(pool_scores)} 个候选中 {better_prob}% 更高分）"
+        f"建议换卡（{target_rarity}池 {len(pool_scores)} 个候选中 {better_prob}% 概率更高，期望 +{expected_gain} 分）"
         if recommend_reroll
-        else f"建议直接拿取（超越同稀有度 {round(100.0 - better_prob, 1)}% 选项）"
+        else f"建议直接拿取（已超越同稀有度 {round(100.0 - better_prob, 1)}% 选项，换卡期望仅 +{expected_gain} 分）"
     )
     return RerollAdvice(
         best_score=best.score,
@@ -417,7 +468,7 @@ def get_pregame_hero_insights(
                 "stage_shift": shift,
                 "matchup_delta": matchup_delta,
                 "score": score,
-                "hero_win_rate": _estimate_hero_pick_win_rate(dataset, hero_name, shift, matchup_delta),
+                "hero_win_rate": _estimate_hero_pick_win_rate(dataset, hero_name, aug_name, shift, matchup_delta),
                 "insight_url": dataset.augment_insight_urls.get(aug_name),
             }
         )

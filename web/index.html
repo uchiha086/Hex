@@ -62,7 +62,8 @@
     body.mini .workspace-scroll,
     body.mini .statusbar { display: none; }
     body.mini .main-shell { width: 100%; }
-    body.mini .topbar { border-bottom: none; height: 100%; }
+    body.mini .topbar { border-bottom: none; height: 100%; padding: 0 8px; }
+    body.mini .top-actions .win-btn:not(#miniBtn):not(.close) { display: none; }
 
     /* Left Sidebar */
     .sidebar {
@@ -497,6 +498,12 @@
       justify-content: space-between;
     }
     .empty-state { text-align: center; padding: 20px; color: var(--muted); font-size: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+
+    /* Frameless window resize handles */
+    .resize-r { position: fixed; top: 0; right: 0; width: 6px; bottom: 14px; cursor: ew-resize; z-index: 90; }
+    .resize-b { position: fixed; left: 0; right: 14px; bottom: 0; height: 6px; cursor: ns-resize; z-index: 90; }
+    .resize-br { position: fixed; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 95; display: flex; align-items: flex-end; justify-content: flex-end; padding: 2px; color: var(--border-strong); font-size: 9px; line-height: 1; }
+    body.mini .resize-r, body.mini .resize-b, body.mini .resize-br { display: none; }
   </style>
 </head>
 <body>
@@ -537,6 +544,7 @@
         <span id="brandTitle">HexBox · 推荐</span>
       </div>
       <div class="top-actions">
+        <button class="win-btn" id="pinBtn" title="切换窗口置顶" onclick="togglePin()">📌</button>
         <button class="win-btn" title="切换浅色/深色主题" onclick="toggleTheme()">☾</button>
         <button class="win-btn" title="刷新状态" onclick="fetchState()">↻</button>
         <button class="win-btn" id="miniBtn" title="收起/展开迷你悬浮条 (F8)" onclick="toggleMini()">◳</button>
@@ -782,6 +790,11 @@
     </footer>
   </div>
 
+  <!-- Frameless resize handles -->
+  <div class="resize-r" onmousedown="startResize(event, 'r')"></div>
+  <div class="resize-b" onmousedown="startResize(event, 'b')"></div>
+  <div class="resize-br" title="拖拽调整窗口大小" onmousedown="startResize(event, 'br')">◢</div>
+
   <script>
     let currentState = null;
     let isMini = false;
@@ -800,6 +813,14 @@
       if (id === 'record') loadMyHistory();
       if (id === 'match' || id === 'premade') loadScoutData();
       if (id === 'settings') loadDiagnostics();
+    }
+
+    let isPinned = false;
+    function togglePin() {
+      isPinned = !isPinned;
+      const btn = document.getElementById('pinBtn');
+      if (btn) btn.style.color = isPinned ? 'var(--cyan)' : '';
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.set_pinned(isPinned);
     }
 
     function toggleTheme() {
@@ -1292,6 +1313,40 @@
 
     function toggleMaximize() {
       if (window.pywebview && window.pywebview.api) window.pywebview.api.toggle_maximize();
+    }
+
+    let _resizeState = null;
+    function startResize(ev, dir) {
+      if (isMini || !(window.pywebview && window.pywebview.api)) return;
+      ev.preventDefault();
+      _resizeState = {
+        dir,
+        startX: ev.screenX,
+        startY: ev.screenY,
+        startW: window.outerWidth || window.innerWidth,
+        startH: window.outerHeight || window.innerHeight,
+        lastSent: 0,
+      };
+      window.addEventListener('mousemove', _onResizeMove);
+      window.addEventListener('mouseup', _onResizeEnd);
+    }
+    function _onResizeMove(ev) {
+      if (!_resizeState) return;
+      const now = performance.now();
+      if (now - _resizeState.lastSent < 24) return;
+      _resizeState.lastSent = now;
+      const dx = ev.screenX - _resizeState.startX;
+      const dy = ev.screenY - _resizeState.startY;
+      let nw = _resizeState.startW;
+      let nh = _resizeState.startH;
+      if (_resizeState.dir.includes('r')) nw = Math.max(680, _resizeState.startW + dx);
+      if (_resizeState.dir.includes('b')) nh = Math.max(480, _resizeState.startH + dy);
+      window.pywebview.api.resize_window(Math.round(nw), Math.round(nh));
+    }
+    function _onResizeEnd() {
+      _resizeState = null;
+      window.removeEventListener('mousemove', _onResizeMove);
+      window.removeEventListener('mouseup', _onResizeEnd);
     }
 
     function setPopupState(expand) {

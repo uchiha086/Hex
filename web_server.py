@@ -33,6 +33,7 @@ from lcu_client import (
 )
 from lobby_scout import fetch_my_match_history, scout_current_lobby
 from ocr_engine import AugmentOcrEngine, capture_game_or_fullscreen
+from online_data import sync_online_hero_augment_data
 from recommender import (
     classify_enemy_comp,
     estimate_reroll_gain,
@@ -719,8 +720,11 @@ async def api_catalog(_request: Request) -> JSONResponse:
 
 
 async def api_reload_data(_request: Request) -> JSONResponse:
-    def _reload() -> str:
+    def _reload() -> tuple[str, dict[str, Any]]:
         new_ds = load_dataset()
+        with STATE.lock:
+            cur_hero = STATE.hero_name
+        online_report = sync_online_hero_augment_data(new_ds, hero_name=cur_hero)
         ranked = sorted(
             ((n, float(i["win_rate"])) for n, i in new_ds.champions.items() if i.get("win_rate") is not None),
             key=lambda x: x[1],
@@ -730,13 +734,16 @@ async def api_reload_data(_request: Request) -> JSONResponse:
             STATE.dataset = new_ds
             STATE.hero_wr_rank = {n: idx + 1 for idx, (n, _) in enumerate(ranked)}
             STATE.ocr_engine = None
-            STATE.status_text = f"已实时刷新数据包 v{new_ds.patch}（{len(new_ds.champions)} 英雄 / {len(new_ds.augments)} 海克斯）"
+            STATE.status_text = (
+                f"已刷新数据 v{new_ds.patch}（英雄专属卡 {online_report['total_hero_augment_stats']} 条 / 协同 {online_report['total_synergies']} 组）"
+            )
             STATE.state_version += 1
-            return new_ds.patch
+            return new_ds.patch, online_report
 
-    patch = await anyio.to_thread.run_sync(_reload)
+    patch, online_report = await anyio.to_thread.run_sync(_reload)
     payload = _build_catalog_payload()
     payload["reloaded"] = True
+    payload["online_sync"] = online_report
     payload["message"] = f"已刷新至版本 v{patch}"
     return JSONResponse(payload)
 

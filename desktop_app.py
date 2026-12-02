@@ -18,12 +18,36 @@ from web_server import STATE, start_background_server, stop_background_watcher
 
 FULL_WIDTH = 980
 FULL_HEIGHT = 640
-MINI_WIDTH = 280
-MINI_HEIGHT = 42
+MINI_WIDTH = 220
+MINI_HEIGHT = 36
 
 WM_HOTKEY = 0x0312
 VK_F8 = 0x77
 VK_F9 = 0x78
+HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+SWP_NOMOVE = 0x0002
+SWP_NOSIZE = 0x0001
+SWP_NOACTIVATE = 0x0010
+
+
+def _set_window_topmost_win32(topmost: bool) -> None:
+    """Toggle topmost via Win32 SetWindowPos without touching WinForms Invoke/TopMost deadlock."""
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, "HexBox · 海克斯助手")
+        if hwnd:
+            user32.SetWindowPos(
+                hwnd,
+                HWND_TOPMOST if topmost else HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+    except Exception:
+        pass
 
 
 class DesktopBridge:
@@ -37,6 +61,7 @@ class DesktopBridge:
         self._window: webview.Window | None = None
         self._is_mini = False
         self._is_maximized = False
+        self._pinned = False
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 
     def _enqueue(self, action: str, payload: object = None) -> None:
@@ -45,11 +70,19 @@ class DesktopBridge:
     def set_mini(self, mini: bool) -> None:
         self._enqueue("set_mini", bool(mini))
 
+    def set_pinned(self, pinned: bool) -> None:
+        self._enqueue("set_pinned", bool(pinned))
+
     def minimize_app(self) -> None:
         self._enqueue("minimize", None)
 
     def toggle_maximize(self) -> None:
         self._enqueue("toggle_maximize", None)
+
+    def resize_window(self, width: int, height: int) -> None:
+        w = max(680, int(width))
+        h = max(480, int(height))
+        self._enqueue("resize", (w, h))
 
     def close_app(self) -> None:
         stop_background_watcher()
@@ -61,10 +94,10 @@ class DesktopBridge:
         self._is_mini = mini
         if mini:
             self._window.resize(MINI_WIDTH, MINI_HEIGHT)
+            _set_window_topmost_win32(True)
         else:
             self._window.resize(FULL_WIDTH, FULL_HEIGHT)
-            self._window.show()
-            self._window.restore()
+            _set_window_topmost_win32(self._pinned)
 
     def _eval_popup_state(self, expand: bool) -> None:
         if not self._window:
@@ -83,6 +116,10 @@ class DesktopBridge:
                 try:
                     if action == "set_mini":
                         self._apply_mini(bool(payload))
+                    elif action == "set_pinned":
+                        self._pinned = bool(payload)
+                        if not self._is_mini:
+                            _set_window_topmost_win32(self._pinned)
                     elif action == "popup":
                         expand = bool(payload)
                         self._apply_mini(not expand)
@@ -102,6 +139,21 @@ class DesktopBridge:
                             else:
                                 self._window.maximize()
                                 self._is_maximized = True
+                    elif action == "resize":
+                        if self._window and not self._is_mini:
+                            w, h = payload  # type: ignore[misc]
+                            # Drain queued consecutive resize events to keep drag buttery smooth
+                            while True:
+                                try:
+                                    nxt_action, nxt_payload = self._ui_queue.get_nowait()
+                                    if nxt_action == "resize":
+                                        w, h = nxt_payload  # type: ignore[misc]
+                                    else:
+                                        self._ui_queue.put((nxt_action, nxt_payload))
+                                        break
+                                except queue.Empty:
+                                    break
+                            self._window.resize(int(w), int(h))
                     elif action == "close":
                         # Yield briefly so the pending js_api call returns to WebView2 first.
                         time.sleep(0.05)
@@ -178,12 +230,12 @@ def main() -> None:
         f"http://127.0.0.1:{port}/",
         width=FULL_WIDTH,
         height=FULL_HEIGHT,
-        min_size=(680, 480),
+        min_size=(200, 34),
         x=50,
         y=50,
         frameless=True,
         resizable=True,
-        on_top=True,
+        on_top=False,
         easy_drag=False,
         js_api=bridge,
     )
