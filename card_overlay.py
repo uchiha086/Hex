@@ -162,40 +162,124 @@ class HexCardOverlay:
 
             _clear_cs_badges()
             state["cs_sig"] = sig
-            w, h = rect.width, rect.height
 
-            # 1) Teammate win-rate pills along left ChampSelect column
-            for item in team_items:
-                wr = item.get("win_rate")
-                if not item.get("hero_name") or wr is None:
-                    continue
-                slot = int(item.get("slot_index", 0))
-                rank = item.get("rank")
-                border, fg = _wr_color(wr)
-                rank_str = f" #{rank}" if rank else ""
-                prefix = "★" if item.get("is_local") else ""
-                text = f"{prefix}{wr * 100:.1f}%{rank_str}"
-                px = rect.left + int(w * 0.165)
-                py = rect.top + int(h * (0.148 + slot * 0.118))
-                cs_badges.append(_spawn_pill(px, py, 74, 22, text, border, fg))
+            # DPI-safe coordinate mapping from Win32 physical pixels to Tkinter screen coordinates
+            try:
+                phys_w = ctypes.windll.user32.GetSystemMetrics(0)
+                phys_h = ctypes.windll.user32.GetSystemMetrics(1)
+                dpi_sx = root.winfo_screenwidth() / max(1, phys_w)
+                dpi_sy = root.winfo_screenheight() / max(1, phys_h)
+            except Exception:
+                dpi_sx, dpi_sy = 1.0, 1.0
 
-            # 2) ARAM Bench champions win-rate pills centered at top
-            n_bench = len(bench_items)
-            if n_bench > 0:
-                best_wr = max((b.get("win_rate") or -1.0) for b in bench_items)
-                pitch = int(w * 0.047)
-                pill_w = max(48, min(58, pitch - 4))
-                start_x = rect.left + (w // 2) - int((n_bench * pitch) / 2)
-                py = rect.top + int(h * 0.146)
-                for idx, item in enumerate(bench_items):
-                    wr = item.get("win_rate")
-                    if wr is None:
-                        continue
-                    is_top = wr == best_wr and best_wr > 0
-                    border, fg = ("#0ac8b9", "#0ac8b9") if is_top else _wr_color(wr)
-                    text = f"{'★' if is_top else ''}{wr * 100:.1f}%"
-                    px = start_x + idx * pitch + max(0, (pitch - pill_w) // 2)
-                    cs_badges.append(_spawn_pill(px, py, pill_w, 20, text, border, fg))
+            left = int(rect.left * dpi_sx)
+            top = int(rect.top * dpi_sy)
+            w = int(rect.width * dpi_sx)
+            h = int(rect.height * dpi_sy)
+            screen_h = root.winfo_screenheight()
+
+            # Place ChampSelect HUD bar OUTSIDE the client window (above or below) so it NEVER covers hero picks.
+            stage_w = int(w * 0.824)
+            bar_w = max(540, min(stage_w - 24, 920))
+            bar_h = 56
+            px = left + max(8, (stage_w - bar_w) // 2)
+            if top >= bar_h + 6:
+                py = top - bar_h - 4
+            elif top + h + bar_h + 6 <= screen_h:
+                py = top + h + 4
+            else:
+                # Fallback if client fills entire screen height: tuck at bottom-center footer away from bench/picks.
+                py = max(4, top + h - bar_h - 6)
+
+            win = tk.Toplevel(root)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.attributes("-alpha", self._alpha)
+            win.configure(bg="#c8aa6e")
+            win.geometry(f"{bar_w}x{bar_h}+{px}+{py}")
+
+            inner = tk.Frame(win, bg="#050f1c", padx=10, pady=4)
+            inner.pack(fill="both", expand=True, padx=1, pady=1)
+
+            # Row 1: Bench Champions (released pool) sorted by win rate descending
+            bench_sorted = sorted(
+                [b for b in bench_items if b.get("hero_name")],
+                key=lambda x: x["win_rate"] if x.get("win_rate") is not None else -1.0,
+                reverse=True,
+            )
+            row1 = tk.Frame(inner, bg="#050f1c")
+            row1.pack(fill="x", anchor="w")
+            tk.Label(
+                row1,
+                text="备选池胜率: ",
+                fg="#c8aa6e",
+                bg="#050f1c",
+                font=("Microsoft YaHei UI", 8, "bold"),
+            ).pack(side="left")
+            if bench_sorted:
+                for idx, b in enumerate(bench_sorted[:8]):
+                    wr = b.get("win_rate")
+                    wr_txt = f"{wr * 100:.1f}%" if wr is not None else "-"
+                    _, fg = ("#0ac8b9", "#0ac8b9") if idx == 0 and wr is not None else _wr_color(wr)
+                    prefix = "★" if idx == 0 else ""
+                    tk.Label(
+                        row1,
+                        text=f"{prefix}{b['hero_name']} {wr_txt}",
+                        fg=fg,
+                        bg="#0a192c",
+                        font=("Microsoft YaHei UI", 8, "bold" if idx == 0 else "normal"),
+                        padx=5,
+                        pady=1,
+                    ).pack(side="left", padx=2)
+            else:
+                tk.Label(
+                    row1,
+                    text="暂无备选英雄（队友放出英雄后将自动显示胜率排行）",
+                    fg="#8b949e",
+                    bg="#050f1c",
+                    font=("Microsoft YaHei UI", 8),
+                ).pack(side="left")
+
+            # Row 2: My Team (5 teammates) win rates
+            row2 = tk.Frame(inner, bg="#050f1c")
+            row2.pack(fill="x", anchor="w", pady=(3, 0))
+            tk.Label(
+                row2,
+                text="己方阵容: ",
+                fg="#c8aa6e",
+                bg="#050f1c",
+                font=("Microsoft YaHei UI", 8, "bold"),
+            ).pack(side="left")
+            valid_team = [t for t in team_items if t.get("hero_name")]
+            if valid_team:
+                for t in valid_team[:5]:
+                    wr = t.get("win_rate")
+                    wr_txt = f"{wr * 100:.1f}%" if wr is not None else "-"
+                    _, fg = _wr_color(wr)
+                    mark = "★我:" if t.get("is_local") else ""
+                    rank_txt = f"#{t['rank']}" if t.get("rank") else ""
+                    tk.Label(
+                        row2,
+                        text=f"{mark}{t['hero_name']} {wr_txt} {rank_txt}".strip(),
+                        fg=fg,
+                        bg="#081424",
+                        font=("Microsoft YaHei UI", 8, "bold" if t.get("is_local") else "normal"),
+                        padx=5,
+                        pady=1,
+                    ).pack(side="left", padx=2)
+            else:
+                tk.Label(
+                    row2,
+                    text="读取己方英雄中...",
+                    fg="#8b949e",
+                    bg="#050f1c",
+                    font=("Microsoft YaHei UI", 8),
+                ).pack(side="left")
+
+            win.update()
+            top_hwnd = int(win.frame(), 16) if win.frame() and win.frame() != "0x0" else win.winfo_id()
+            _make_click_through(top_hwnd)
+            cs_badges.append(win)
 
         def _render(
             recs: list[dict[str, Any]],

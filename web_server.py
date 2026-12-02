@@ -26,10 +26,12 @@ from generate_test_shot import create_mock_screenshot
 from lcu_client import (
     fetch_live_game_state,
     fetch_postgame_stats,
+    get_lcu_debug_info,
     infer_stage_from_level,
     sync_item_set_to_lcu,
     sync_runes_to_lcu,
 )
+from lobby_scout import scout_current_lobby
 from ocr_engine import AugmentOcrEngine, capture_game_or_fullscreen
 from recommender import (
     classify_enemy_comp,
@@ -623,6 +625,11 @@ async def api_icon(request: Request) -> Response:
     return Response(status_code=404)
 
 
+async def api_scout(_request: Request) -> JSONResponse:
+    result = await anyio.to_thread.run_sync(scout_current_lobby, STATE.dataset.hero_id_to_name)
+    return JSONResponse(result)
+
+
 async def api_diagnostics(_request: Request) -> JSONResponse:
     snap = STATE.snapshot()
     return JSONResponse({
@@ -631,6 +638,9 @@ async def api_diagnostics(_request: Request) -> JSONResponse:
         "gameflow_phase": snap["gameflow_phase"],
         "signal_source": snap["signal_source"],
         "detector_source": snap["detector_source"],
+        "bench_champions": snap["bench_champions"],
+        "ally_champions": snap["ally_champions"],
+        "lcu_debug": get_lcu_debug_info(),
         "telemetry": snap["telemetry"],
         "hotkeys": {"toggle_overlay": "F8", "manual_scan": "F9"},
     })
@@ -647,6 +657,7 @@ app = Starlette(
         Route("/api/sync_runes", api_sync_runes, methods=["POST"]),
         Route("/api/scan", api_scan, methods=["POST"]),
         Route("/api/benchmark", api_benchmark, methods=["POST"]),
+        Route("/api/scout", api_scout),
         Route("/api/icon/{kind}/{icon_id}", api_icon),
         Route("/api/diagnostics", api_diagnostics),
     ]

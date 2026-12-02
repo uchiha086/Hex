@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import json
 import re
 import ssl
@@ -13,10 +14,105 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+try:
+    import winreg
+except ImportError:  # pragma: no cover
+    winreg = None
+
 
 LIVE_CLIENT_URL = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 _CREDS_CACHE: tuple[float, LcuCredentials | None] = (0.0, None)
 _CREDS_TTL_SEC = 5.0
+_REG_LOCKFILES_CACHE: list[Path] | None = None
+_LAST_LCU_DEBUG: dict[str, Any] = {}
+
+
+def get_lcu_debug_info() -> dict[str, Any]:
+    return dict(_LAST_LCU_DEBUG)
+
+
+def _read_shared_file(path: Path) -> str:
+    """Read a file on Windows with FILE_SHARE_READ|WRITE|DELETE so locked League lockfile never fails with WinError 32."""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        GENERIC_READ = 0x80000000
+        FILE_SHARE_ALL = 0x00000001 | 0x00000002 | 0x00000004  # READ | WRITE | DELETE
+        OPEN_EXISTING = 3
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        kernel32.CreateFileW.restype = ctypes.c_void_p
+        handle = kernel32.CreateFileW(str(path), GENERIC_READ, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
+        if handle == INVALID_HANDLE_VALUE or not handle:
+            raise OSError(f"CreateFileW failed: {ctypes.GetLastError()}")
+        try:
+            buf = ctypes.create_string_buffer(4096)
+            read_bytes = ctypes.c_ulong(0)
+            ok = kernel32.ReadFile(ctypes.c_void_p(handle), buf, 4096, ctypes.byref(read_bytes), None)
+            if not ok:
+                raise OSError(f"ReadFile failed: {ctypes.GetLastError()}")
+            return buf.raw[: read_bytes.value].decode("utf-8", errors="ignore")
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    except Exception:
+        return path.read_text(encoding="utf-8", errors="ignore")
+
+
+def _discover_lockfiles_from_registry() -> list[Path]:
+    """Read Tencent/WeGame/Riot LoL install paths from Windows Registry (no admin required)."""
+    global _REG_LOCKFILES_CACHE
+    if _REG_LOCKFILES_CACHE is not None:
+        return _REG_LOCKFILES_CACHE
+
+    found: list[Path] = []
+    seen: set[str] = set()
+
+    def _add_dir(raw_dir: str) -> None:
+        cleaned = raw_dir.strip().strip('"')
+        if not cleaned:
+            return
+        base = Path(cleaned)
+        for cand in (base / "LeagueClient" / "lockfile", base / "lockfile", base.parent / "LeagueClient" / "lockfile"):
+            key = str(cand).lower()
+            if key not in seen:
+                seen.add(key)
+                found.append(cand)
+
+    if winreg is not None:
+        reg_queries = [
+            (winreg.HKEY_CURRENT_USER, r"Software\Tencent\LOL", ("InstallPath", "InstallLocation")),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Tencent\LOL", ("InstallPath", "InstallLocation")),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Tencent\LOL", ("InstallPath", "InstallLocation")),
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\英雄联盟", ("InstallLocation", "DisplayIcon")),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\英雄联盟", ("InstallLocation", "DisplayIcon")),
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Riot Game league_of_legends.live", ("InstallLocation",)),
+        ]
+        for root, subkey, val_names in reg_queries:
+            try:
+                with winreg.OpenKey(root, subkey) as k:
+                    for vname in val_names:
+                        try:
+                            val, _ = winreg.QueryValueEx(k, vname)
+                            if isinstance(val, str) and val.strip():
+                                p = Path(val.strip().strip('"'))
+                                _add_dir(str(p.parent if p.suffix.lower() == ".exe" else p))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+
+    # Also check Riot Global product_settings.yaml / RiotClientInstalls.json
+    riot_meta = Path("C:/ProgramData/Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml")
+    try:
+        if riot_meta.exists():
+            txt = riot_meta.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r'product_install_full_path:\s*"?([^"\r\n]+)"?', txt)
+            if m:
+                _add_dir(m.group(1))
+    except Exception:
+        pass
+
+    _REG_LOCKFILES_CACHE = found
+    return found
 
 
 @dataclass
@@ -48,14 +144,101 @@ class LiveGameState:
     my_team_slots: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _discover_from_ux_logs(lockfile_paths: list[Path]) -> LcuCredentials | None:
+    """Fallback for Tencent/WeGame non-admin mode: parse latest LeagueClientUx.log for port & token."""
+    log_dirs: list[Path] = []
+    seen: set[str] = set()
+    for lf in lockfile_paths:
+        ldir = lf.parent / "Logs" / "LeagueClient Logs"
+        key = str(ldir).lower()
+        if key not in seen:
+            seen.add(key)
+            log_dirs.append(ldir)
+
+    candidates: list[Path] = []
+    for ldir in log_dirs:
+        try:
+            if ldir.exists():
+                candidates.extend(ldir.glob("*_LeagueClientUx.log"))
+                candidates.extend(ldir.glob("*_LeagueClient.log"))
+        except Exception:
+            pass
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    for log_path in candidates[:5]:
+        try:
+            with log_path.open("r", encoding="utf-8", errors="ignore") as f:
+                head = f.read(131072)
+            m_url = re.search(r"https://riot:([\w-]+)@127\.0\.0\.1:(\d+)", head)
+            if m_url:
+                creds = LcuCredentials(port=int(m_url.group(2)), token=m_url.group(1))
+            else:
+                pm = re.search(r"--app-port=(\d+)", head)
+                tm = re.search(r"--remoting-auth-token=([\w-]+)", head)
+                if not pm or not tm:
+                    continue
+                creds = LcuCredentials(port=int(pm.group(1)), token=tm.group(1))
+            # Verify this log belongs to the currently running client
+            _lcu_request(creds, "GET", "/lol-gameflow/v1/gameflow-phase", timeout=0.6)
+            return creds
+        except Exception:
+            continue
+    return None
+
+
 def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | None:
-    """Find LeagueClientUx.exe --app-port and --remoting-auth-token via CIM (cached)."""
-    global _CREDS_CACHE
+    """Find LCU port & token via lockfile -> LeagueClientUx.log -> CIM (cached, non-admin friendly)."""
+    global _CREDS_CACHE, _LAST_LCU_DEBUG
     now = time.monotonic()
     cached_at, cached_creds = _CREDS_CACHE
     if not force_refresh and (now - cached_at) < _CREDS_TTL_SEC:
         return cached_creds
 
+    reg_lockfiles = list(_discover_lockfiles_from_registry())
+    candidate_lockfiles: list[Path] = list(reg_lockfiles)
+    for drive in ("C", "D", "E", "F", "G"):
+        candidate_lockfiles.extend([
+            Path(f"{drive}:/WeGameApps/英雄联盟/LeagueClient/lockfile"),
+            Path(f"{drive}:/Program Files/Tencent/英雄联盟/LeagueClient/lockfile"),
+            Path(f"{drive}:/Program Files (x86)/Tencent/英雄联盟/LeagueClient/lockfile"),
+            Path(f"{drive}:/英雄联盟/LeagueClient/lockfile"),
+            Path(f"{drive}:/Riot Games/League of Legends/lockfile"),
+        ])
+
+    debug: dict[str, Any] = {
+        "reg_lockfiles": [str(p) for p in reg_lockfiles[:3]],
+        "lockfile_hit": None,
+        "ux_log_hit": False,
+        "cim_hit": False,
+        "cim_error": None,
+    }
+
+    # 1) Fast path: read lockfile directly with FILE_SHARE_ALL (no admin, no PowerShell)
+    for lockfile in candidate_lockfiles:
+        try:
+            if lockfile.exists():
+                parts = _read_shared_file(lockfile).strip().split(":")
+                if len(parts) >= 4 and parts[2].isdigit():
+                    creds = LcuCredentials(port=int(parts[2]), token=parts[3])
+                    _lcu_request(creds, "GET", "/lol-gameflow/v1/gameflow-phase", timeout=0.6)
+                    debug["lockfile_hit"] = str(lockfile)
+                    _LAST_LCU_DEBUG = debug
+                    _CREDS_CACHE = (now, creds)
+                    return creds
+        except Exception as exc:
+            debug["lockfile_error"] = f"{lockfile}: {exc}"
+
+    # 2) Non-admin Tencent/WeGame path: parse latest LeagueClientUx.log
+    log_creds = _discover_from_ux_logs(candidate_lockfiles)
+    if log_creds is not None:
+        debug["ux_log_hit"] = True
+        _LAST_LCU_DEBUG = debug
+        _CREDS_CACHE = (now, log_creds)
+        return log_creds
+
+    # 3) Fallback: query LeagueClientUx.exe CommandLine via PowerShell CIM
     cmd = [
         "powershell",
         "-NoProfile",
@@ -64,35 +247,23 @@ def discover_lcu_credentials(force_refresh: bool = False) -> LcuCredentials | No
         "if ($p) { Write-Output ($p.CommandLine); Write-Output ('EXE=' + $p.ExecutablePath) }",
     ]
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cmdline = ""
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1.5, creationflags=creationflags)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3.0, creationflags=creationflags)
         cmdline = proc.stdout or ""
-    except Exception:
-        _CREDS_CACHE = (now, None)
-        return None
+    except Exception as exc:
+        debug["cim_error"] = str(exc)
+
     port_m = re.search(r"--app-port=(\d+)", cmdline)
     tok_m = re.search(r"--remoting-auth-token=([\w-]+)", cmdline)
     if port_m and tok_m:
         creds = LcuCredentials(port=int(port_m.group(1)), token=tok_m.group(1))
+        debug["cim_hit"] = True
+        _LAST_LCU_DEBUG = debug
         _CREDS_CACHE = (now, creds)
         return creds
 
-    # Fallback: read lockfile next to LeagueClientUx.exe (works even when CommandLine is restricted)
-    exe_m = re.search(r"EXE=(.+)", cmdline)
-    if exe_m:
-        exe_path = exe_m.group(1).strip()
-        if exe_path:
-            lockfile = Path(exe_path).parent / "lockfile"
-            try:
-                if lockfile.exists():
-                    parts = lockfile.read_text(encoding="utf-8", errors="ignore").strip().split(":")
-                    if len(parts) >= 4 and parts[2].isdigit():
-                        creds = LcuCredentials(port=int(parts[2]), token=parts[3])
-                        _CREDS_CACHE = (now, creds)
-                        return creds
-            except Exception:
-                pass
-
+    _LAST_LCU_DEBUG = debug
     _CREDS_CACHE = (now, None)
     return None
 
@@ -105,7 +276,11 @@ def _lcu_request(creds: LcuCredentials, method: str, path: str, payload: Any = N
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ctx),
+    )
+    with opener.open(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8")
         return json.loads(raw) if raw else None
 
@@ -174,11 +349,12 @@ def fetch_live_game_state(timeout: float = 0.4, hero_id_to_name: dict[str, str] 
                     champ_name = cname
                 elif cname:
                     ally_names.append(cname)
-            for b in session.get("benchChampions", []):
-                bcid = b.get("championId")
-                if bcid and hero_id_to_name:
-                    bname = hero_id_to_name.get(str(bcid))
-                    if bname and bname not in bench_names:
+            raw_bench = session.get("benchChampions") or session.get("benchChampionIds") or []
+            for b in raw_bench:
+                bcid = b.get("championId") if isinstance(b, dict) else b
+                if bcid:
+                    bname = (hero_id_to_name.get(str(bcid)) if hero_id_to_name else None) or f"英雄#{bcid}"
+                    if bname not in bench_names:
                         bench_names.append(bname)
         return LiveGameState(
             in_game=phase == "InProgress",

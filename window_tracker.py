@@ -99,13 +99,42 @@ def find_lol_client_hwnd() -> int:
         for hwnd in candidates:
             if hwnd and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
                 return int(hwnd)
+
+        # Fallback: enumerate visible top-level windows matching LeagueClient / 英雄联盟
+        best_hwnd = 0
+        best_area = 0
+        rect = wintypes.RECT()
+
+        def _cb(h: int, _lparam: int) -> bool:
+            nonlocal best_hwnd, best_area
+            if not user32.IsWindowVisible(h) or user32.IsIconic(h):
+                return True
+            cls_buf = ctypes.create_unicode_buffer(64)
+            title_buf = ctypes.create_unicode_buffer(128)
+            user32.GetClassNameW(h, cls_buf, 64)
+            user32.GetWindowTextW(h, title_buf, 128)
+            cls_name = cls_buf.value
+            title = title_buf.value
+            if cls_name == LOL_CLIENT_WINDOW_CLASS or any(t in title for t in LOL_CLIENT_WINDOW_TITLES):
+                if "Client" in title and "(TM)" in title:
+                    return True
+                if user32.GetClientRect(h, ctypes.byref(rect)):
+                    area = (rect.right - rect.left) * (rect.bottom - rect.top)
+                    if area > best_area and (rect.right - rect.left) >= 640:
+                        best_area = area
+                        best_hwnd = int(h)
+            return True
+
+        enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(_cb)
+        user32.EnumWindows(enum_proc, 0)
+        return best_hwnd
     except Exception:
         pass
     return 0
 
 
 def is_lol_client_or_hexbox_foreground() -> bool:
-    """Return True if the League Client or HexBox overlay is currently the foreground window."""
+    """Return True if the League Client (or its owned child) or HexBox overlay is foreground."""
     hwnd = find_lol_client_hwnd()
     if not hwnd:
         return False
@@ -113,6 +142,15 @@ def is_lol_client_or_hexbox_foreground() -> bool:
         user32 = ctypes.windll.user32
         fg = int(user32.GetForegroundWindow())
         if fg == hwnd:
+            return True
+        ga_root = int(user32.GetAncestor(fg, 2))  # GA_ROOT = 2
+        if ga_root == hwnd:
+            return True
+        fg_pid = wintypes.DWORD()
+        cl_pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(fg, ctypes.byref(fg_pid))
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(cl_pid))
+        if fg_pid.value and fg_pid.value == cl_pid.value:
             return True
         buf = ctypes.create_unicode_buffer(128)
         user32.GetWindowTextW(fg, buf, 128)

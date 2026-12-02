@@ -95,6 +95,10 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
         hero = row.get("hero") or row.get("full_name")
         if hero:
             dataset.champions[hero] = row
+            cid = row.get("hero_id") or row.get("heroId") or row.get("champion_id") or row.get("id")
+            if cid is not None and str(cid).isdigit():
+                dataset.hero_id_to_name.setdefault(str(cid), hero)
+                dataset.hero_name_to_id.setdefault(hero, str(cid))
 
     stage_data = _read_json(data_dir / "augment_stage_value_v1.json", {})
     for row in stage_data.get("rows", []):
@@ -141,6 +145,9 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
     for _hid, hinfo in matchup_raw.get("heroDamage", {}).items():
         hname = hinfo.get("name")
         if hname:
+            if str(_hid).isdigit():
+                dataset.hero_id_to_name.setdefault(str(_hid), hname)
+                dataset.hero_name_to_id.setdefault(hname, str(_hid))
             dataset.hero_damage_profile[hname] = {
                 "physical": float(hinfo.get("physical", 0.5)),
                 "magic": float(hinfo.get("magic", 0.5)),

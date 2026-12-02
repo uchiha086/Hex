@@ -272,6 +272,16 @@
     .bar-track { height: 7px; background: #030912; border: 1px solid var(--border-gold-dim); border-radius: 4px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--gold)); }
     pre.diag-box { background: #020810; border: 1px solid var(--border-gold-dim); border-radius: 6px; padding: 10px; font-size: 11px; color: var(--cyan); overflow-x: auto; max-height: 220px; }
+    .scout-modal { width: 520px; max-width: 94vw; max-height: 82vh; overflow-y: auto; }
+    .scout-sec { margin-top: 8px; }
+    .scout-sec-head { font-size: 11px; font-weight: 700; color: var(--gold); display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .scout-row { background: #040c17; border: 1px solid var(--border-gold-dim); border-radius: 5px; padding: 6px 8px; margin-bottom: 5px; font-size: 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .scout-row.local { border-color: var(--cyan); background: rgba(10, 200, 185, 0.08); }
+    .premade-badge { background: rgba(217, 70, 239, 0.22); border: 1px solid rgba(217, 70, 239, 0.6); color: #f0abfc; padding: 1px 5px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+    .mmr-badge { background: rgba(200, 170, 110, 0.16); border: 1px solid var(--gold-dark); color: var(--gold-bright); padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 700; }
+    .str-carry { color: var(--cyan); font-weight: 700; }
+    .str-good { color: #6ee7b7; font-weight: 700; }
+    .str-bad { color: var(--red); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -285,6 +295,7 @@
       <span id="brandTitle">HEXBOX · 海克斯助手</span>
     </div>
     <div class="win-actions">
+      <button class="icon-btn" onclick="openScoutModal()">全员战绩</button>
       <button class="icon-btn" onclick="openBenchmarkModal()">对局基准</button>
       <button class="icon-btn" onclick="openDiagModal()">诊断</button>
       <button class="icon-btn" id="miniBtn" onclick="toggleMini()">收起</button>
@@ -381,6 +392,21 @@
       </div>
       <button class="btn-primary" style="width:100%" onclick="calcBenchmark()">计算全服排名</button>
       <div id="benchResult" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- Full-Lobby Scout Modal -->
+  <div class="modal-backdrop" id="scoutModal">
+    <div class="modal scout-modal">
+      <div class="modal-title">
+        <span>全员隐藏分 · 开黑识别 · 战绩速览</span>
+        <div style="display:flex;gap:6px;">
+          <button class="icon-btn" onclick="loadScoutData()">刷新</button>
+          <button class="icon-btn close" onclick="closeModal('scoutModal')">✕</button>
+        </div>
+      </div>
+      <div id="scoutStatus" style="font-size:11px;color:var(--cyan);margin-bottom:6px;">点击刷新查询当前对局全员...</div>
+      <div id="scoutBody"></div>
     </div>
   </div>
 
@@ -677,6 +703,62 @@
       document.getElementById('diagModal').classList.add('open');
       const res = await fetch('/api/diagnostics');
       document.getElementById('diagBox').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+    function openScoutModal() {
+      document.getElementById('scoutModal').classList.add('open');
+      loadScoutData();
+    }
+    async function loadScoutData() {
+      const st = document.getElementById('scoutStatus');
+      const body = document.getElementById('scoutBody');
+      st.textContent = '正在通过 LCU 拉取全员近 10 场战绩与段位...';
+      try {
+        const res = await fetch('/api/scout');
+        const d = await res.json();
+        st.textContent = d.message || (d.ok ? '查询完成' : '查询失败');
+        const renderGroup = (title, avgMmr, list) => {
+          if (!list || !list.length) return '';
+          return `
+            <div class="scout-sec">
+              <div class="scout-sec-head">
+                <span>${title} (${list.length}人)</span>
+                <span style="color:var(--cyan)">预估均分: ${avgMmr}</span>
+              </div>
+              ${list.map(p => {
+                const wrStr = p.win_rate != null ? `${(p.win_rate * 100).toFixed(0)}% (${p.wins}胜${p.losses}负)` : '无记录';
+                const wrCls = (p.win_rate || 0) >= 0.55 ? 'pos' : ((p.win_rate || 0.5) < 0.45 ? 'neg' : '');
+                const strCls = p.strength_tag === '大腿' ? 'str-carry' : (p.strength_tag === '上等马' ? 'str-good' : (p.strength_tag === '下等马' ? 'str-bad' : ''));
+                const premade = p.premade_group ? `<span class="premade-badge">${p.premade_group}</span>` : '';
+                const streak = p.streak_text ? `<span class="tag ${p.streak_text.includes('胜') ? 'pos' : 'neg'}">${p.streak_text}</span>` : '';
+                return `
+                  <div class="scout-row ${p.is_local ? 'local' : ''}">
+                    <div style="min-width:0;">
+                      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                        <b>${p.is_local ? '★ ' : ''}${p.hero_name}</b>
+                        <span style="color:var(--muted)">${p.summoner_name}</span>
+                        ${premade}
+                        <span class="${strCls}">${p.strength_tag}</span>
+                      </div>
+                      <div style="color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <span>近${p.games_checked}场 <b class="${wrCls}">${wrStr}</b></span>
+                        <span>KDA ${p.kda_text} (${p.avg_kda})</span>
+                        ${streak}
+                      </div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0;">
+                      <div class="mmr-badge">分 ${p.estimated_mmr}</div>
+                      <div style="color:var(--muted);font-size:10px;margin-top:2px;">${p.rank_label}</div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>`;
+        };
+        body.innerHTML = renderGroup('我方阵容', d.ally_avg_mmr || 0, d.allies)
+          + renderGroup('敌方阵容', d.enemy_avg_mmr || 0, d.enemies)
+          || `<div class="empty-state">${d.message || '暂无对局玩家数据'}</div>`;
+      } catch (e) {
+        st.textContent = '查询失败: ' + e;
+      }
     }
     async function calcBenchmark() {
       const res = await fetch('/api/benchmark', {
