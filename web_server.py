@@ -523,36 +523,6 @@ async def api_sync_items(_request: Request) -> JSONResponse:
     return JSONResponse({"ok": ok, "message": msg, "state": STATE.snapshot()})
 
 
-async def api_scan(request: Request) -> JSONResponse:
-    body = await request.json()
-    mode = body.get("mode", "capture")
-    with STATE.lock:
-        STATE.busy = True
-    try:
-        def _do_scan() -> None:
-            if mode == "mock":
-                mock_path = Path(__file__).resolve().parent / "test_cards.png"
-                create_mock_screenshot(mock_path)
-                img = Image.open(mock_path).convert("RGB")
-                STATE.run_ocr_on_image(img, min_confidence=45.0, title_crop_only=False, auto_popup=True)
-            else:
-                img, origin, bound_to_game = capture_game_or_fullscreen()
-                STATE.run_ocr_on_image(
-                    img,
-                    min_confidence=45.0,
-                    title_crop_only=False,
-                    auto_popup=False,
-                    origin=origin,
-                    bound_to_game=bound_to_game,
-                )
-
-        await anyio.to_thread.run_sync(_do_scan)
-    finally:
-        with STATE.lock:
-            STATE.busy = False
-    return JSONResponse(STATE.snapshot())
-
-
 async def api_benchmark(request: Request) -> JSONResponse:
     body = await request.json()
     hero = str(body.get("hero_name") or STATE.hero_name)
@@ -762,7 +732,7 @@ async def api_diagnostics(_request: Request) -> JSONResponse:
         "ally_champions": snap["ally_champions"],
         "lcu_debug": get_lcu_debug_info(),
         "telemetry": snap["telemetry"],
-        "hotkeys": {"toggle_overlay": "F8", "manual_scan": "F9"},
+        "hotkeys": {"toggle_overlay": "F8"},
     })
 
 
@@ -775,7 +745,6 @@ app = Starlette(
         Route("/api/pick_augment", api_pick_augment, methods=["POST"]),
         Route("/api/sync_items", api_sync_items, methods=["POST"]),
         Route("/api/sync_runes", api_sync_runes, methods=["POST"]),
-        Route("/api/scan", api_scan, methods=["POST"]),
         Route("/api/benchmark", api_benchmark, methods=["POST"]),
         Route("/api/scout", api_scout),
         Route("/api/my_history", api_my_history),

@@ -11,7 +11,6 @@ import urllib.request
 
 import webview
 from card_overlay import HexCardOverlay
-from ocr_engine import capture_game_or_fullscreen
 
 from web_server import STATE, start_background_server, stop_background_watcher
 
@@ -23,7 +22,6 @@ MINI_HEIGHT = 36
 
 WM_HOTKEY = 0x0312
 VK_F8 = 0x77
-VK_F9 = 0x78
 HWND_TOPMOST = -1
 HWND_NOTOPMOST = -2
 SWP_NOMOVE = 0x0002
@@ -176,45 +174,18 @@ def _wait_server(url: str, timeout: float = 5.0) -> None:
             time.sleep(0.1)
 
 
-def _run_hotkey_scan() -> None:
-    with STATE.lock:
-        if STATE.busy:
-            return
-        STATE.busy = True
-    try:
-        img, origin, bound_to_game = capture_game_or_fullscreen()
-        STATE.run_ocr_on_image(
-            img,
-            min_confidence=45.0,
-            title_crop_only=False,
-            auto_popup=True,
-            origin=origin,
-            bound_to_game=bound_to_game,
-        )
-    except Exception:
-        pass
-    finally:
-        with STATE.lock:
-            STATE.busy = False
-
-
 def _start_global_hotkeys(bridge: DesktopBridge) -> None:
-    """Register F8 (toggle mini/expand) and F9 (instant scan) using Windows RegisterHotKey."""
+    """Register F8 (toggle mini/expand) using Windows RegisterHotKey."""
     def hotkey_loop() -> None:
         user32 = ctypes.windll.user32
         user32.RegisterHotKey(None, 1, 0, VK_F8)
-        user32.RegisterHotKey(None, 2, 0, VK_F9)
         msg = wintypes.MSG()
         try:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
-                if msg.message == WM_HOTKEY:
-                    if msg.wParam == 1:
-                        bridge._enqueue("hotkey_toggle", None)
-                    elif msg.wParam == 2:
-                        threading.Thread(target=_run_hotkey_scan, daemon=True).start()
+                if msg.message == WM_HOTKEY and msg.wParam == 1:
+                    bridge._enqueue("hotkey_toggle", None)
         finally:
             user32.UnregisterHotKey(None, 1)
-            user32.UnregisterHotKey(None, 2)
 
     threading.Thread(target=hotkey_loop, daemon=True).start()
 
