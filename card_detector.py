@@ -118,7 +118,9 @@ class CardDetector:
         """Detect card boxes via ONNX, exact resolution presets, or proportional grid."""
         if self.session is not None:
             onnx_boxes = self._detect_onnx(image)
-            if len(onnx_boxes) >= 3:
+            if len(onnx_boxes) >= 4:
+                return sorted(onnx_boxes[:4], key=lambda b: b.x1)
+            if len(onnx_boxes) == 3:
                 return sorted(onnx_boxes[:3], key=lambda b: b.x1)
         if prefer_preset and presets and (image.width, image.height) in presets:
             return [
@@ -219,6 +221,28 @@ class CardDetector:
                 y2=int(height * y2),
                 confidence=1.0,
                 source="grid",
+            )
+            for i, (x1, y1, x2, y2) in enumerate(regions)
+        ]
+
+    @staticmethod
+    def fallback_grid_boxes_4(width: int, height: int) -> list[CardBox]:
+        """4-card centered ARAM special-match augment layout ratios."""
+        regions: Iterable[tuple[float, float, float, float]] = (
+            (0.060, 0.20, 0.265, 0.80),
+            (0.285, 0.20, 0.490, 0.80),
+            (0.510, 0.20, 0.715, 0.80),
+            (0.735, 0.20, 0.940, 0.80),
+        )
+        return [
+            CardBox(
+                slot_index=i,
+                x1=int(width * x1),
+                y1=int(height * y1),
+                x2=int(width * x2),
+                y2=int(height * y2),
+                confidence=1.0,
+                source="grid4",
             )
             for i, (x1, y1, x2, y2) in enumerate(regions)
         ]

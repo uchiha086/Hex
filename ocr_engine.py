@@ -149,10 +149,11 @@ class AugmentOcrEngine:
         min_confidence: float = 45.0,
         title_crop_only: bool = False,
     ) -> tuple[list[dict[str, Any]], list[CardBox]]:
-        """Detect 3 cards via preset rects first, supplementing missing slots from grid/full crop."""
+        """Detect 3-card or 4-card (special match) layouts via ONNX/preset/grid with automatic fallback."""
         by_slot: dict[int, dict[str, Any]] = {}
         active_boxes: list[CardBox] = []
 
+        # 1) Try standard 3-card preset first (if resolution matches)
         has_preset = (image.width, image.height) in self.dataset.resolution_presets
         if has_preset:
             preset_boxes = self.detector.detect(image, presets=self.dataset.resolution_presets, prefer_preset=True)
@@ -160,14 +161,16 @@ class AugmentOcrEngine:
             for item in preset_matched:
                 by_slot[int(item["slot_index"])] = item
             active_boxes = preset_boxes
-            if len(by_slot) >= 3:
+            if len(by_slot) >= len(preset_boxes) and len(preset_boxes) >= 3:
                 return [by_slot[k] for k in sorted(by_slot)], active_boxes
 
+        # 2) Try detector (ONNX 3/4 cards) or 3-card grid
         grid_boxes = self.detector.detect(image, presets=None, prefer_preset=False)
-        if not active_boxes:
+        if not active_boxes or len(grid_boxes) == 4:
             active_boxes = grid_boxes
+            if len(grid_boxes) == 4:
+                by_slot.clear()
 
-        # Only scan slots not yet matched (or all if preset wasn't used)
         missing_boxes = [b for b in grid_boxes if b.slot_index not in by_slot] if by_slot else grid_boxes
         if missing_boxes:
             grid_matched = self._recognize_boxes(missing_boxes, image, min_confidence=min_confidence, title_crop_only=title_crop_only)
@@ -176,9 +179,23 @@ class AugmentOcrEngine:
                 if slot not in by_slot or item["confidence"] > by_slot[slot]["confidence"]:
                     by_slot[slot] = item
 
-        # If 2 of 3 cards matched with title_crop_only, retry the single missing slot on full card crop
-        if title_crop_only and len(by_slot) == 2:
-            still_missing = [b for b in grid_boxes if b.slot_index not in by_slot]
+        # 3) If 3-card layout matched fewer than 3 cards, probe 4-card special-match layout
+        if len(active_boxes) == 3 and len(by_slot) < 3:
+            if (image.width, image.height) in self.dataset.resolution_presets_4:
+                boxes_4 = [
+                    CardBox(slot_index=i, x1=x1, y1=y1, x2=x2, y2=y2, confidence=1.0, source="preset4")
+                    for i, (x1, y1, x2, y2) in enumerate(self.dataset.resolution_presets_4[(image.width, image.height)])
+                ]
+            else:
+                boxes_4 = self.detector.fallback_grid_boxes_4(image.width, image.height)
+            matched_4 = self._recognize_boxes(boxes_4, image, min_confidence=min_confidence, title_crop_only=title_crop_only)
+            if len(matched_4) > len(by_slot):
+                by_slot = {int(item["slot_index"]): item for item in matched_4}
+                active_boxes = boxes_4
+
+        # 4) If N-1 of N cards matched with title_crop_only, retry the single missing slot on full card crop
+        if title_crop_only and len(active_boxes) in (3, 4) and len(by_slot) == len(active_boxes) - 1:
+            still_missing = [b for b in active_boxes if b.slot_index not in by_slot]
             if still_missing:
                 retry_matched = self._recognize_boxes(still_missing, image, min_confidence=min_confidence, title_crop_only=False)
                 for item in retry_matched:

@@ -338,7 +338,7 @@ class HexCardOverlay:
                 x1 = ox + int(box["x1"] * sx)
                 x2 = ox + int(box["x2"] * sx)
                 y1 = oy + int(box["y1"] * sy)
-                card_w = max(215, min(310, x2 - x1))
+                card_w = max(185, min(310, x2 - x1))
                 syn_note = str(rec.get("synergy_note") or "")
                 badge_w = card_w
                 badge_h = 70 if syn_note else 54

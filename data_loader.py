@@ -30,6 +30,7 @@ class HexDataset:
     skill_orders: dict[str, dict[str, Any]] = field(default_factory=dict)
     item_prices: dict[str, int] = field(default_factory=dict)
     resolution_presets: dict[tuple[int, int], list[tuple[int, int, int, int]]] = field(default_factory=dict)
+    resolution_presets_4: dict[tuple[int, int], list[tuple[int, int, int, int]]] = field(default_factory=dict)
     hero_damage_profile: dict[str, dict[str, float]] = field(default_factory=dict)
     matchup_deltas: dict[tuple[str, str], dict[str, float]] = field(default_factory=dict)
     postgame_benchmarks: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -143,13 +144,18 @@ def load_dataset(custom_dir: str | Path | None = None) -> HexDataset:
         if isinstance(pinfo, dict) and "total" in pinfo:
             dataset.item_prices[str(item_id)] = int(pinfo["total"])
 
-    # Resolution presets for exact augment title box coordinates
+    # Resolution presets for exact augment title box coordinates (supports both 3-card and 4-card layouts)
     for preset in _read_json(data_dir / "augment_presets.json", []):
         w = int(preset.get("width", 0))
         h = int(preset.get("height", 0))
         rects = preset.get("augment_rects", [])
         if w > 0 and h > 0 and len(rects) == 3 and (w, h) not in dataset.resolution_presets:
             dataset.resolution_presets[(w, h)] = [
+                (int(r["x"]), int(r["y"]), int(r["x"] + r["width"]), int(r["y"] + r["height"]))
+                for r in rects
+            ]
+        elif w > 0 and h > 0 and len(rects) == 4 and (w, h) not in dataset.resolution_presets_4:
+            dataset.resolution_presets_4[(w, h)] = [
                 (int(r["x"]), int(r["y"]), int(r["x"] + r["width"]), int(r["y"] + r["height"]))
                 for r in rects
             ]
