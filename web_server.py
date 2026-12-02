@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 import threading
 import time
 import urllib.request
@@ -45,7 +46,8 @@ from recommender import (
 from window_tracker import is_lol_game_foreground
 
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+_BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+WEB_DIR = _BASE_DIR / "web"
 
 
 class HexServiceState:

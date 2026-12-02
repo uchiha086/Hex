@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -55,18 +56,29 @@ def _read_json(path: Path, default: Any) -> Any:
 
 
 def resolve_data_dir(custom_dir: str | Path | None = None) -> Path:
-    """Prefer explicit dir, then local HexBox/data, then project sample_data."""
+    """Prefer explicit dir, then local HexBox/data, then PyInstaller bundled_data, then sample_data."""
     candidates = []
     if custom_dir:
         candidates.append(Path(custom_dir))
-    local_sample = Path(__file__).resolve().parent / "sample_data"
-    if DEFAULT_HEXBOX_DATA_DIR.exists():
-        candidates.append(DEFAULT_HEXBOX_DATA_DIR)
-    candidates.append(local_sample)
+    base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    exe_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    try:
+        if DEFAULT_HEXBOX_DATA_DIR.exists():
+            candidates.append(DEFAULT_HEXBOX_DATA_DIR)
+    except Exception:
+        pass
+    candidates.extend([
+        base_dir / "bundled_data",
+        exe_dir / "bundled_data",
+        base_dir / "sample_data",
+    ])
 
     for candidate in candidates:
-        if candidate.exists() and (candidate / "augments.json").exists():
-            return candidate
+        try:
+            if candidate.exists() and (candidate / "augments.json").exists():
+                return candidate
+        except Exception:
+            continue
     raise FileNotFoundError("No valid data directory containing augments.json was found.")
 
 

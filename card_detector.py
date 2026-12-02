@@ -17,7 +17,13 @@ ort = None
 
 
 def is_onnxruntime_safe() -> bool:
-    """Probe onnxruntime import in a subprocess so native DLL crashes cannot kill the app."""
+    """Probe onnxruntime import safely (avoids spawning self when frozen as PyInstaller .exe)."""
+    if getattr(sys, "frozen", False):
+        try:
+            import onnxruntime  # noqa: F401
+            return True
+        except Exception:
+            return False
     try:
         proc = subprocess.run(
             [sys.executable, "-c", "import onnxruntime"],
