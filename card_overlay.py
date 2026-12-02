@@ -74,6 +74,12 @@ class HexCardOverlay:
     def hide_champ_select(self) -> None:
         self._queue.put(("hide_champ_select", None))
 
+    def show_scout_popup(self, data: dict[str, Any]) -> None:
+        self._queue.put(("scout_popup", data))
+
+    def hide_scout_popup(self) -> None:
+        self._queue.put(("hide_scout_popup", None))
+
     def stop(self) -> None:
         self._queue.put(("stop", None))
 
@@ -82,12 +88,22 @@ class HexCardOverlay:
         root.withdraw()
         badges: list[tk.Toplevel] = []
         cs_badges: list[tk.Toplevel] = []
+        scout_win_ref: list[tk.Toplevel | None] = [None]
         state: dict[str, Any] = {
             "bound_to_game": False,
             "hidden_by_focus": False,
             "cs_hidden_by_focus": False,
             "cs_sig": None,
         }
+
+        def _clear_scout_popup() -> None:
+            w = scout_win_ref[0]
+            if w is not None:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+                scout_win_ref[0] = None
 
         def _clear_badges() -> None:
             for b in badges:
@@ -356,7 +372,7 @@ class HexCardOverlay:
                 hw_str = f"{hw * 100:.1f}%" if hw is not None else "-"
                 shift = float(rec.get("stage_shift", 0.0)) * 100.0
                 matchup = float(rec.get("matchup_delta", 0.0)) * 100.0
-                sub_text = f"胜率 {hw_str}  |  阶段 {shift:+.1f}%  |  克制 {matchup:+.1f}%"
+                sub_text = f"胜率 {hw_str}  |  本轮收益 {shift:+.1f}%  |  克制敌方 {matchup:+.1f}%"
                 tk.Label(
                     inner,
                     text=sub_text,
@@ -416,6 +432,160 @@ class HexCardOverlay:
                             pass
                     state["cs_hidden_by_focus"] = False
 
+        def _render_scout_popup(data: dict[str, Any]) -> None:
+            _clear_scout_popup()
+            allies = data.get("allies") or []
+            enemies = data.get("enemies") or []
+            if not allies and not enemies:
+                return
+
+            has_both = bool(allies and enemies)
+            win_w = 720 if has_both else 380
+            rows = max(len(allies), len(enemies), 1)
+            win_h = 84 + rows * 52
+            sw = root.winfo_screenwidth()
+            px = max(12, (sw - win_w) // 2)
+            py = 36
+
+            win = tk.Toplevel(root)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.attributes("-alpha", 0.94)
+            win.configure(bg="#c8aa6e")
+            win.geometry(f"{win_w}x{win_h}+{px}+{py}")
+
+            outer = tk.Frame(win, bg="#040d19")
+            outer.pack(fill="both", expand=True, padx=1, pady=1)
+
+            # Draggable Hextech titlebar with manual Close button
+            header = tk.Frame(outer, bg="#09182b", padx=10, pady=6)
+            header.pack(fill="x")
+            drag_pos = {"x": 0, "y": 0}
+
+            def _start_drag(e: tk.Event) -> None:
+                drag_pos["x"] = e.x
+                drag_pos["y"] = e.y
+
+            def _on_drag(e: tk.Event) -> None:
+                nx = win.winfo_x() + (e.x - drag_pos["x"])
+                ny = win.winfo_y() + (e.y - drag_pos["y"])
+                win.geometry(f"+{nx}+{ny}")
+
+            header.bind("<Button-1>", _start_drag)
+            header.bind("<B1-Motion>", _on_drag)
+
+            ally_avg = data.get("ally_avg_mmr", 0)
+            enemy_avg = data.get("enemy_avg_mmr", 0)
+            title_txt = (
+                f"HEXBOX · 本局全员战绩与隐藏分   我方均分 {ally_avg}  VS  敌方均分 {enemy_avg}"
+                if has_both
+                else f"HEXBOX · 选人阶段己方战绩与隐藏分   我方均分 {ally_avg}"
+            )
+            title_lbl = tk.Label(
+                header,
+                text=title_txt,
+                fg="#f0e6d2",
+                bg="#09182b",
+                font=("Microsoft YaHei UI", 9, "bold"),
+            )
+            title_lbl.pack(side="left")
+            title_lbl.bind("<Button-1>", _start_drag)
+            title_lbl.bind("<B1-Motion>", _on_drag)
+
+            close_btn = tk.Button(
+                header,
+                text="✕ 关闭",
+                command=_clear_scout_popup,
+                fg="#f0e6d2",
+                bg="#1a273b",
+                activebackground="#e84057",
+                activeforeground="#ffffff",
+                relief="flat",
+                font=("Microsoft YaHei UI", 8, "bold"),
+                padx=8,
+                pady=1,
+                cursor="hand2",
+            )
+            close_btn.pack(side="right")
+
+            body = tk.Frame(outer, bg="#040d19", padx=8, pady=6)
+            body.pack(fill="both", expand=True)
+
+            def _build_col(parent: tk.Widget, col_title: str, col_color: str, players: list[dict[str, Any]]) -> None:
+                col = tk.Frame(parent, bg="#040d19")
+                col.pack(side="left", fill="both", expand=True, padx=4)
+                tk.Label(
+                    col,
+                    text=col_title,
+                    fg=col_color,
+                    bg="#040d19",
+                    font=("Microsoft YaHei UI", 9, "bold"),
+                    anchor="w",
+                ).pack(fill="x", pady=(0, 4))
+
+                for p in players[:5]:
+                    is_local = bool(p.get("is_local", False))
+                    card_bg = "#0a1f33" if is_local else "#081424"
+                    card_bd = "#0ac8b9" if is_local else "#3c3220"
+                    card = tk.Frame(col, bg=card_bd)
+                    card.pack(fill="x", pady=2)
+                    inner = tk.Frame(card, bg=card_bg, padx=7, pady=4)
+                    inner.pack(fill="both", expand=True, padx=1, pady=1)
+
+                    top_row = tk.Frame(inner, bg=card_bg)
+                    top_row.pack(fill="x")
+                    mark = "★ " if is_local else ""
+                    tk.Label(
+                        top_row,
+                        text=f"{mark}{p.get('hero_name', '-')} · {p.get('summoner_name', '-')}",
+                        fg="#f0e6d2",
+                        bg=card_bg,
+                        font=("Microsoft YaHei UI", 8, "bold"),
+                    ).pack(side="left")
+
+                    if p.get("premade_group"):
+                        tk.Label(
+                            top_row,
+                            text=f" {p['premade_group']} ",
+                            fg="#f0abfc",
+                            bg="#3b1647",
+                            font=("Microsoft YaHei UI", 7, "bold"),
+                        ).pack(side="left", padx=4)
+
+                    mmr = p.get("estimated_mmr", 1250)
+                    rank_lbl = p.get("rank_label", "未定级")
+                    tk.Label(
+                        top_row,
+                        text=f"{mmr} ({rank_lbl})",
+                        fg="#c8aa6e",
+                        bg=card_bg,
+                        font=("Microsoft YaHei UI", 8, "bold"),
+                    ).pack(side="right")
+
+                    bot_row = tk.Frame(inner, bg=card_bg)
+                    bot_row.pack(fill="x", pady=(2, 0))
+                    wr = p.get("win_rate")
+                    wr_str = f"{wr * 100:.0f}% ({p.get('wins', 0)}胜{p.get('losses', 0)}负)" if wr is not None else "无战绩"
+                    wr_fg = "#0ac8b9" if (wr or 0) >= 0.55 else ("#fb7185" if (wr or 0.5) < 0.45 else "#a09b8c")
+                    tag = p.get("strength_tag", "中等马")
+                    streak = f"  {p['streak_text']}" if p.get("streak_text") else ""
+                    tk.Label(
+                        bot_row,
+                        text=f"[{tag}]  胜率 {wr_str}  KDA {p.get('kda_text', '-')}{streak}",
+                        fg=wr_fg,
+                        bg=card_bg,
+                        font=("Microsoft YaHei UI", 8),
+                        anchor="w",
+                    ).pack(fill="x")
+
+            if allies:
+                _build_col(body, f"我方阵容 ({len(allies)}人)", "#0ac8b9", allies)
+            if enemies:
+                _build_col(body, f"敌方阵容 ({len(enemies)}人)", "#fb7185", enemies)
+
+            win.update()
+            scout_win_ref[0] = win
+
         def _poll() -> None:
             try:
                 while True:
@@ -423,16 +593,21 @@ class HexCardOverlay:
                     if action == "stop":
                         _clear_badges()
                         _clear_cs_badges()
+                        _clear_scout_popup()
                         root.destroy()
                         return
                     if action == "hide":
                         _clear_badges()
                     elif action == "hide_champ_select":
                         _clear_cs_badges()
+                    elif action == "hide_scout_popup":
+                        _clear_scout_popup()
                     elif action == "update":
                         _render(*payload)
                     elif action == "champ_select":
                         _render_champ_select(*payload)
+                    elif action == "scout_popup":
+                        _render_scout_popup(payload)
                     elif action == "alpha":
                         for b in badges + cs_badges:
                             try:

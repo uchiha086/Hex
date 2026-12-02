@@ -31,7 +31,7 @@ from lcu_client import (
     sync_item_set_to_lcu,
     sync_runes_to_lcu,
 )
-from lobby_scout import scout_current_lobby
+from lobby_scout import fetch_my_match_history, scout_current_lobby
 from ocr_engine import AugmentOcrEngine, capture_game_or_fullscreen
 from recommender import (
     classify_enemy_comp,
@@ -90,7 +90,9 @@ class HexServiceState:
         self.popup_callback: Callable[[bool], None] | None = None
         self.overlay_callback: Callable[..., None] | None = None
         self.champ_select_overlay_callback: Callable[[list[dict[str, Any]], list[dict[str, Any]]], None] | None = None
+        self.scout_popup_callback: Callable[[dict[str, Any]], None] | None = None
         self.alpha_callback: Callable[[float], None] | None = None
+        self._scout_shown_match = False
 
         ranked_heroes = sorted(
             (
@@ -293,6 +295,20 @@ def _watcher_loop() -> None:
                 STATE.champ_select_overlay_callback(team_items, bench_items)
             else:
                 STATE.champ_select_overlay_callback([], [])
+
+        # Auto-popup full-lobby scout (MMR, premades, recent stats) once per match on GameStart/InProgress
+        if live.gameflow_phase in ("GameStart", "InProgress") or live.in_game:
+            if not STATE._scout_shown_match and STATE.scout_popup_callback:
+                STATE._scout_shown_match = True
+
+                def _auto_scout() -> None:
+                    res = scout_current_lobby(STATE.dataset.hero_id_to_name)
+                    if res.get("ok") and (res.get("allies") or res.get("enemies")) and STATE.scout_popup_callback:
+                        STATE.scout_popup_callback(res)
+
+                threading.Thread(target=_auto_scout, daemon=True).start()
+        elif live.gameflow_phase in ("None", "Lobby", "Matchmaking", "ChampSelect", "EndOfGame"):
+            STATE._scout_shown_match = False
 
         # Auto-fetch post-game stats once when entering EndOfGame / PreEndOfGame
         if live.gameflow_phase in ("EndOfGame", "PreEndOfGame"):
@@ -597,16 +613,33 @@ def _get_ddragon_version() -> str:
 
 
 def _fetch_or_cache_icon(kind: str, icon_id: str) -> Path | None:
-    if kind not in ("item", "champion") or not icon_id or "/" in icon_id or "\\" in icon_id:
+    if kind not in ("item", "champion", "champ", "splash") or not icon_id or "/" in icon_id or "\\" in icon_id:
         return None
     _ICON_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cached = _ICON_CACHE_DIR / f"{kind}_{icon_id}.png"
+    ext = "jpg" if kind == "splash" else "png"
+    cached = _ICON_CACHE_DIR / f"{kind}_{icon_id}.{ext}"
     if cached.exists() and cached.stat().st_size > 0:
         return cached
-    ver = _get_ddragon_version()
-    url = f"https://ddragon.leagueoflegends.com/cdn/{ver}/img/{kind}/{icon_id}.png"
+    if kind == "splash":
+        if not icon_id.isdigit():
+            return None
+        url = (
+            f"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
+            f"global/default/v1/champion-splashes/{icon_id}/{icon_id}000.jpg"
+        )
+    elif kind == "champ":
+        if not icon_id.isdigit():
+            return None
+        url = (
+            f"https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/"
+            f"global/default/v1/champion-icons/{icon_id}.png"
+        )
+    else:
+        ver = _get_ddragon_version()
+        url = f"https://ddragon.leagueoflegends.com/cdn/{ver}/img/{kind}/{icon_id}.png"
     try:
-        with urllib.request.urlopen(url, timeout=2.5) as resp:
+        req = urllib.request.Request(url, headers={"User-Agent": "HexBox-Demo/1.0"})
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
             data = resp.read()
         if data:
             cached.write_bytes(data)
@@ -621,13 +654,91 @@ async def api_icon(request: Request) -> Response:
     icon_id = request.path_params.get("icon_id", "")
     path = await anyio.to_thread.run_sync(_fetch_or_cache_icon, kind, icon_id)
     if path and path.exists():
-        return FileResponse(path, media_type="image/png")
+        media = "image/jpeg" if path.suffix.lower() == ".jpg" else "image/png"
+        return FileResponse(path, media_type=media)
     return Response(status_code=404)
 
 
 async def api_scout(_request: Request) -> JSONResponse:
     result = await anyio.to_thread.run_sync(scout_current_lobby, STATE.dataset.hero_id_to_name)
     return JSONResponse(result)
+
+
+async def api_my_history(_request: Request) -> JSONResponse:
+    result = await anyio.to_thread.run_sync(fetch_my_match_history, STATE.dataset.hero_id_to_name, 30)
+    return JSONResponse(result)
+
+
+def _build_catalog_payload() -> dict[str, Any]:
+    with STATE.lock:
+        ds = STATE.dataset
+        heroes = []
+        for name, info in ds.champions.items():
+            wr = info.get("win_rate")
+            pr = info.get("pick_rate")
+            heroes.append({
+                "hero_name": name,
+                "hero_id": ds.hero_name_to_id.get(name),
+                "win_rate": round(float(wr) * 100.0, 2) if wr is not None else None,
+                "pick_rate": round(float(pr) * 100.0, 2) if pr is not None else None,
+            })
+        heroes.sort(key=lambda x: x["win_rate"] if x["win_rate"] is not None else -1.0, reverse=True)
+        for idx, h in enumerate(heroes):
+            h["rank"] = idx + 1
+
+        augments = []
+        for name, info in ds.augments.items():
+            tier = int(info.get("tier", 3))
+            rarity = str(info.get("rarity", "黄金"))
+            s1 = round(ds.stage_shifts.get((name, 1), 0.0) * 100.0, 2)
+            s2 = round(ds.stage_shifts.get((name, 2), 0.0) * 100.0, 2)
+            s3 = round(ds.stage_shifts.get((name, 3), 0.0) * 100.0, 2)
+            s4 = round(ds.stage_shifts.get((name, 4), 0.0) * 100.0, 2)
+            augments.append({
+                "augment_name": name,
+                "tier": tier,
+                "rarity": rarity,
+                "s1": s1,
+                "s2": s2,
+                "s3": s3,
+                "s4": s4,
+                "insight_url": ds.augment_insight_urls.get(name),
+            })
+        augments.sort(key=lambda x: (x["tier"], -x["s1"]))
+        return {
+            "patch": ds.patch,
+            "hero_count": len(heroes),
+            "augment_count": len(augments),
+            "heroes": heroes,
+            "augments": augments,
+        }
+
+
+async def api_catalog(_request: Request) -> JSONResponse:
+    return JSONResponse(_build_catalog_payload())
+
+
+async def api_reload_data(_request: Request) -> JSONResponse:
+    def _reload() -> str:
+        new_ds = load_dataset()
+        ranked = sorted(
+            ((n, float(i["win_rate"])) for n, i in new_ds.champions.items() if i.get("win_rate") is not None),
+            key=lambda x: x[1],
+            reverse=True,
+        )
+        with STATE.lock:
+            STATE.dataset = new_ds
+            STATE.hero_wr_rank = {n: idx + 1 for idx, (n, _) in enumerate(ranked)}
+            STATE.ocr_engine = None
+            STATE.status_text = f"已实时刷新数据包 v{new_ds.patch}（{len(new_ds.champions)} 英雄 / {len(new_ds.augments)} 海克斯）"
+            STATE.state_version += 1
+            return new_ds.patch
+
+    patch = await anyio.to_thread.run_sync(_reload)
+    payload = _build_catalog_payload()
+    payload["reloaded"] = True
+    payload["message"] = f"已刷新至版本 v{patch}"
+    return JSONResponse(payload)
 
 
 async def api_diagnostics(_request: Request) -> JSONResponse:
@@ -658,6 +769,9 @@ app = Starlette(
         Route("/api/scan", api_scan, methods=["POST"]),
         Route("/api/benchmark", api_benchmark, methods=["POST"]),
         Route("/api/scout", api_scout),
+        Route("/api/my_history", api_my_history),
+        Route("/api/catalog", api_catalog),
+        Route("/api/reload_data", api_reload_data, methods=["POST"]),
         Route("/api/icon/{kind}/{icon_id}", api_icon),
         Route("/api/diagnostics", api_diagnostics),
     ]

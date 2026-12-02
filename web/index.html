@@ -6,424 +6,805 @@
   <title>HexBox · 海克斯大乱斗助手</title>
   <style>
     :root {
-      --bg-void: #010a13;
-      --bg-deep: #06101d;
-      --bg-panel: rgba(9, 20, 36, 0.95);
-      --bg-card: rgba(12, 26, 46, 0.92);
-      --border-gold: rgba(200, 170, 110, 0.45);
-      --border-gold-dim: rgba(120, 90, 40, 0.55);
-      --border-subtle: rgba(160, 155, 140, 0.16);
-      --gold: #c8aa6e;
-      --gold-dark: #785a28;
-      --gold-bright: #f0e6d2;
-      --cyan: #0ac8b9;
-      --cyan-soft: rgba(10, 200, 185, 0.14);
-      --green: #10b981;
-      --red: #e84057;
-      --prismatic: #d946ef;
-      --silver: #94a3b8;
-      --text: #f0e6d2;
-      --muted: #a09b8c;
+      --bg-app: #f3eee4;
+      --bg-sidebar: #ece6db;
+      --bg-card: #faf7f1;
+      --bg-soft: #efe9de;
+      --border: #ddd5c7;
+      --border-strong: #c8beae;
+      --ink: #1c1917;
+      --ink-soft: #44403c;
+      --muted: #78716c;
+      --pos: #15803d;
+      --neg: #b91c1c;
+      --gold: #a16207;
+      --cyan: #0f766e;
+      --prismatic: #9333ea;
+      --chip-bg: #f1ece2;
+      --shadow: 0 2px 10px rgba(28, 25, 23, 0.05);
+      --serif: "Georgia", "Songti SC", "SimSun", serif;
+      --sans: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    }
+
+    body.dark {
+      --bg-app: #141210;
+      --bg-sidebar: #1b1815;
+      --bg-card: #211d19;
+      --bg-soft: #2a2520;
+      --border: #38312a;
+      --border-strong: #4e443a;
+      --ink: #f5f0e6;
+      --ink-soft: #d6cfc2;
+      --muted: #a0978b;
+      --pos: #34d399;
+      --neg: #fb7185;
+      --gold: #e0b85c;
+      --cyan: #2dd4bf;
+      --prismatic: #c084fc;
+      --chip-bg: #2c2620;
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
-      background:
-        radial-gradient(ellipse at 50% -10%, rgba(10, 200, 185, 0.12) 0%, transparent 55%),
-        radial-gradient(circle at 15% 0%, #0d1f3a 0%, var(--bg-void) 70%);
-      color: var(--text);
-      border: 1px solid var(--gold-dark);
-      box-shadow: inset 0 0 0 1px rgba(200, 170, 110, 0.12);
+      font-family: var(--sans);
+      background: var(--bg-app);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
       height: 100vh;
       overflow: hidden;
       display: flex;
-      flex-direction: column;
       user-select: none;
     }
 
-    .titlebar {
+    /* Mini mode */
+    body.mini .sidebar,
+    body.mini .workspace-scroll,
+    body.mini .statusbar { display: none; }
+    body.mini .main-shell { width: 100%; }
+    body.mini .topbar { border-bottom: none; height: 100%; }
+
+    /* Left Sidebar */
+    .sidebar {
+      width: 148px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 10px 10px;
+    }
+    .side-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 4px 12px;
+      border-bottom: 1px solid var(--border);
+      cursor: move;
+    }
+    .side-logo { width: 22px; height: 22px; flex-shrink: 0; }
+    .side-title { font-family: var(--serif); font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.1; }
+    .side-ver { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    .nav-label { font-size: 10px; color: var(--muted); padding: 12px 8px 6px; letter-spacing: 0.5px; }
+    .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-soft);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.14s ease;
+    }
+    .nav-item:hover { background: var(--bg-soft); color: var(--ink); }
+    .nav-item.active {
+      background: var(--bg-card);
+      color: var(--ink);
+      font-weight: 700;
+      border-color: var(--border);
+      box-shadow: var(--shadow);
+    }
+    .nav-num { font-family: var(--serif); font-size: 11px; color: var(--muted); width: 16px; }
+    .nav-item.active .nav-num { color: var(--gold); font-weight: 700; }
+
+    .side-footer-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 11px;
+    }
+    .side-footer-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: var(--ink); }
+    .side-footer-sub { font-size: 10px; color: var(--muted); margin-top: 3px; }
+
+    /* Right Main Shell */
+    .main-shell {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-app);
+    }
+
+    .topbar {
+      height: 38px;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 12px;
-      background: linear-gradient(90deg, #040c17 0%, #0b192c 55%, #040c17 100%);
-      border-bottom: 1px solid var(--gold-dark);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      padding: 0 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-app);
     }
-    .brand {
+    .crumb {
       flex: 1;
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.4px;
-      color: var(--gold-bright);
+      gap: 7px;
+      font-size: 11px;
+      color: var(--muted);
       cursor: move;
     }
-    .hex-logo { width: 16px; height: 16px; flex-shrink: 0; filter: drop-shadow(0 0 5px rgba(10, 200, 185, 0.55)); }
-    .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.8s infinite; }
-    .pulse-dot.ingame { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
-    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
-    .win-actions { display: flex; align-items: center; gap: 5px; }
-    .icon-btn {
-      background: rgba(10, 20, 36, 0.9);
+    .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pos); }
+    .pulse-dot.ingame { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+    .top-actions { display: flex; align-items: center; gap: 4px; }
+    .win-btn {
+      width: 26px;
+      height: 24px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: transparent;
       color: var(--muted);
-      border: 1px solid var(--border-gold-dim);
-      border-radius: 4px;
-      padding: 3px 8px;
-      font-size: 11px;
+      font-size: 12px;
       cursor: pointer;
-      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .icon-btn:hover { color: var(--gold-bright); border-color: var(--gold); background: rgba(200, 170, 110, 0.12); }
-    .icon-btn.close:hover { color: #fff; background: rgba(232, 64, 87, 0.75); border-color: var(--red); }
+    .win-btn:hover { background: var(--bg-soft); color: var(--ink); border-color: var(--border); }
+    .win-btn.close:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
 
-    body.mini .main-content, body.mini .statusbar { display: none; }
-    body.mini .titlebar { border-bottom: none; height: 100%; }
-
-    .main-content {
+    .workspace-scroll {
       flex: 1;
       overflow-y: auto;
-      padding: 9px 11px;
+      padding: 12px 16px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 11px;
     }
-    .main-content::-webkit-scrollbar { width: 5px; }
-    .main-content::-webkit-scrollbar-thumb { background: rgba(200, 170, 110, 0.35); border-radius: 3px; }
+    .workspace-scroll::-webkit-scrollbar { width: 6px; }
+    .workspace-scroll::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 
-    .panel {
-      background: linear-gradient(180deg, rgba(12, 24, 42, 0.94), rgba(6, 14, 26, 0.96));
-      border: 1px solid var(--border-gold-dim);
-      box-shadow: inset 0 1px 0 rgba(200, 170, 110, 0.12), 0 6px 18px rgba(0, 0, 0, 0.4);
+    .tab-pane { display: none; flex-direction: column; gap: 11px; }
+    .tab-pane.active { display: flex; }
+
+    /* Buttons & Controls */
+    .toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      background: var(--bg-card);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
       border-radius: 6px;
-      padding: 9px 11px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
     }
-    .control-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .control-row + .control-row { margin-top: 7px; }
+    .btn:hover { background: var(--bg-soft); }
+    .btn-dark {
+      background: var(--ink);
+      color: var(--bg-card);
+      border-color: var(--ink);
+    }
+    .btn-dark:hover { opacity: 0.88; }
+    .btn-accent {
+      background: var(--cyan);
+      color: #fff;
+      border-color: var(--cyan);
+    }
+    .btn-accent:hover { opacity: 0.9; }
 
-    .hero-select-wrap { display: flex; align-items: center; gap: 6px; flex: 1; }
     select, input[type="number"] {
-      background: #030912;
-      color: var(--gold-bright);
-      border: 1px solid var(--gold-dark);
-      border-radius: 4px;
+      background: var(--bg-card);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
       padding: 4px 8px;
       font-size: 12px;
       outline: none;
     }
-    select:focus, input[type="number"]:focus { border-color: var(--cyan); }
-    .pill-group { display: flex; background: #030912; border-radius: 4px; padding: 2px; border: 1px solid var(--border-gold-dim); }
-    .pill { border: none; background: transparent; color: var(--muted); font-size: 11px; padding: 3px 8px; border-radius: 3px; cursor: pointer; transition: all 0.15s; }
-    .pill:hover { color: var(--gold-bright); }
-    .pill.active { background: linear-gradient(180deg, #d7b878, #9d7832); color: #010a13; font-weight: 700; }
-    .pill.comp-active { background: var(--cyan-soft); color: var(--cyan); font-weight: 700; border: 1px solid rgba(10, 200, 185, 0.5); }
-
-    .btn-primary {
-      background: linear-gradient(180deg, #0ac8b9, #0397ab);
-      color: #010a13;
-      border: 1px solid #5eead4;
-      border-radius: 4px;
-      padding: 5px 11px;
+    .pill-group {
+      display: inline-flex;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+    }
+    .pill {
+      border: none;
+      background: transparent;
+      color: var(--muted);
       font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .pill.active, .pill.comp-active {
+      background: var(--bg-card);
+      color: var(--ink);
       font-weight: 700;
-      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
-    .btn-primary:hover { filter: brightness(1.08); }
-    .btn-emerald {
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.3));
-      color: #6ee7b7;
-      border: 1px solid rgba(16, 185, 129, 0.55);
-      border-radius: 4px;
-      padding: 5px 10px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-emerald:hover { background: rgba(16, 185, 129, 0.35); }
-    .btn-gold {
-      background: linear-gradient(180deg, #d7b878, #8c6623);
-      color: #010a13;
-      border: 1px solid #f0e6d2;
-      border-radius: 4px;
-      padding: 3px 9px;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .toggle-label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
 
-    /* Picked & Reroll Banner */
-    .picked-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
-    .picked-chip { background: rgba(200, 170, 110, 0.14); border: 1px solid var(--gold-dark); color: var(--gold-bright); padding: 1px 7px; border-radius: 3px; cursor: pointer; }
-    .reroll-banner {
+    /* Editorial Hero Banner (Signature HexBox Card) */
+    .hero-banner {
+      position: relative;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      min-height: 210px;
+      display: flex;
+      box-shadow: var(--shadow);
+    }
+    .hero-banner-left {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      padding: 18px 22px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      max-width: 65%;
+    }
+    .hero-banner-name {
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.2px;
+    }
+    .hero-banner-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .kpi-row { display: flex; align-items: flex-end; gap: 36px; margin: 14px 0 12px; }
+    .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+    .kpi-value { font-family: var(--serif); font-size: 38px; font-weight: 700; color: var(--ink); line-height: 1; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+    .metric-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .metric-cell { border-right: 1px solid var(--border); padding-right: 8px; }
+    .metric-cell:last-child { border-right: none; }
+    .metric-val { font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--ink); }
+    .metric-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    .hero-splash-wrap {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 48%;
+      overflow: hidden;
+      z-index: 1;
+    }
+    .hero-splash-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 20%;
+      opacity: 0.92;
+    }
+    .hero-splash-fade {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, var(--bg-card) 0%, rgba(250, 247, 241, 0.72) 28%, rgba(250, 247, 241, 0.05) 75%, transparent 100%);
+    }
+    body.dark .hero-splash-fade {
+      background: linear-gradient(90deg, var(--bg-card) 0%, rgba(33, 29, 25, 0.78) 28%, rgba(33, 29, 25, 0.1) 75%, transparent 100%);
+    }
+    .splash-caption {
+      position: absolute;
+      right: 12px;
+      bottom: 8px;
+      z-index: 3;
+      font-size: 10px;
+      color: var(--bg-card);
+      background: rgba(28, 25, 23, 0.65);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+
+    /* Editorial Panels & Cards */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .sec-sub { font-size: 11px; color: var(--muted); font-weight: 400; }
+
+    .banner-strip {
       display: none;
       align-items: center;
       justify-content: space-between;
-      padding: 7px 11px;
-      border-radius: 5px;
+      padding: 8px 12px;
+      border-radius: 8px;
       font-size: 11px;
-      background: rgba(10, 200, 185, 0.1);
-      border: 1px solid rgba(10, 200, 185, 0.45);
-      color: #5eead4;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--pos);
+      color: var(--ink);
     }
-    .reroll-banner.warn {
-      background: rgba(200, 170, 110, 0.14);
-      border-color: var(--gold);
-      color: var(--gold-bright);
-    }
+    .banner-strip.warn { border-left-color: var(--gold); }
 
-    /* HexBox Augment Cards */
-    .cards-list { display: flex; flex-direction: column; gap: 7px; }
+    .picked-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .picked-chip { background: var(--chip-bg); border: 1px solid var(--border-strong); color: var(--ink); padding: 2px 8px; border-radius: 5px; cursor: pointer; font-weight: 600; }
+
+    /* Augment Cards */
+    .cards-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
     .aug-card {
-      background: linear-gradient(90deg, rgba(11, 24, 42, 0.96), rgba(8, 17, 31, 0.96));
-      border: 1px solid var(--border-gold-dim);
-      border-left: 3px solid var(--gold);
-      border-radius: 6px;
-      padding: 8px 11px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--gold);
+      border-radius: 9px;
+      padding: 10px 12px;
       display: flex;
-      align-items: center;
-      gap: 10px;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: var(--shadow);
     }
-    .aug-card.rarity-棱彩 { border-left-color: var(--prismatic); }
-    .aug-card.rarity-黄金 { border-left-color: var(--gold); }
-    .aug-card.rarity-白银 { border-left-color: var(--silver); }
-    .aug-card.best {
-      background: linear-gradient(90deg, rgba(10, 200, 185, 0.14), rgba(11, 24, 42, 0.96) 55%);
-      border-color: var(--cyan);
-      box-shadow: 0 0 14px rgba(10, 200, 185, 0.15);
-    }
-    .tier-badge {
-      width: 34px;
-      height: 34px;
-      border-radius: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 13px;
-      font-weight: 800;
-      flex-shrink: 0;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-    }
-    .tier-1 { background: linear-gradient(135deg, #f59e0b, #b45309); color: #010a13; border-color: #fde68a; }
-    .tier-2 { background: linear-gradient(135deg, #0ac8b9, #0e7490); color: #010a13; border-color: #99f6e4; }
-    .tier-3 { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; }
-    .tier-4, .tier-5 { background: rgba(51, 65, 85, 0.8); color: #cbd5e1; }
-    .aug-body { flex: 1; min-width: 0; }
-    .aug-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .aug-name-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .best-badge { background: linear-gradient(180deg, #0ac8b9, #0397ab); color: #010a13; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 3px; }
-    .aug-name { font-size: 14px; font-weight: 700; color: var(--gold-bright); }
-    .aug-score-box { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .aug-score { font-size: 16px; font-weight: 800; color: var(--gold); }
-    .aug-card.best .aug-score { color: var(--cyan); }
-    .aug-meta { margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
-    .tag { background: #030912; border: 1px solid var(--border-gold-dim); color: var(--gold-bright); padding: 1px 6px; border-radius: 3px; }
-    .pos { color: var(--cyan); font-weight: 600; }
-    .neg { color: var(--red); font-weight: 600; }
-    .link-btn { background: transparent; border: 1px solid rgba(10, 200, 185, 0.4); color: var(--cyan); border-radius: 3px; padding: 1px 6px; font-size: 10px; cursor: pointer; text-decoration: none; }
-    .pick-btn { background: rgba(200, 170, 110, 0.14); border: 1px solid var(--gold-dark); color: var(--gold-bright); border-radius: 3px; padding: 1px 6px; font-size: 10px; cursor: pointer; }
-    .pick-btn:hover { border-color: var(--gold); }
+    .aug-card.rarity-棱彩 { border-top-color: var(--prismatic); }
+    .aug-card.rarity-白银 { border-top-color: #94a3b8; }
+    .aug-card.best { border-color: var(--pos); border-top-color: var(--pos); background: linear-gradient(180deg, rgba(21, 128, 61, 0.06), var(--bg-card) 45%); }
+    .aug-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+    .aug-name { font-family: var(--serif); font-size: 14px; font-weight: 700; color: var(--ink); }
+    .aug-score { font-family: var(--serif); font-size: 20px; font-weight: 700; color: var(--ink); line-height: 1; }
+    .aug-card.best .aug-score { color: var(--pos); }
+    .aug-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
+    .tag { background: var(--chip-bg); border: 1px solid var(--border); color: var(--ink-soft); padding: 1px 6px; border-radius: 4px; font-size: 10px; }
+    .best-tag { background: var(--pos); color: #fff; border: none; font-weight: 700; }
+    .pos { color: var(--pos); font-weight: 700; }
+    .neg { color: var(--neg); font-weight: 700; }
 
-    /* Pre-game Win-Rate Insights */
-    .pregame-panel { display: flex; flex-direction: column; gap: 8px; }
-    .pregame-sec-title { font-size: 11px; font-weight: 700; color: var(--gold); display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
-    .comp-impact-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .comp-impact-card { background: #040c17; border: 1px solid var(--border-gold-dim); border-radius: 5px; padding: 6px 8px; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
-    .bench-list { display: flex; flex-wrap: wrap; gap: 6px; }
-    .bench-chip { background: #040c17; border: 1px solid var(--border-gold-dim); border-radius: 5px; padding: 4px 8px; font-size: 11px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .bench-chip:hover { border-color: var(--gold); }
-    .bench-chip.current { border-color: var(--cyan); background: rgba(10, 200, 185, 0.12); }
+    /* 2-Column Split Bottom */
+    .split-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 11px; }
+    .bench-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+    .bench-chip {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .bench-chip:hover { border-color: var(--border-strong); }
+    .bench-chip.current { border-color: var(--ink); background: var(--bg-card); font-weight: 700; }
+
+    .comp-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+    .comp-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 11px; display: flex; justify-content: space-between; }
+
     .aug-mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .aug-mini-card { background: #040c17; border: 1px solid var(--border-gold-dim); border-left: 3px solid var(--gold); border-radius: 5px; padding: 6px 8px; font-size: 11px; }
+    .aug-mini-card { background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: 6px; padding: 6px 8px; font-size: 11px; }
     .aug-mini-card.rarity-棱彩 { border-left-color: var(--prismatic); }
-    .aug-mini-card.rarity-白银 { border-left-color: var(--silver); }
-    .aug-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 700; color: var(--gold-bright); }
+    .aug-mini-top { display: flex; justify-content: space-between; font-weight: 700; color: var(--ink); }
 
-    /* Hero Guide Section */
-    .hero-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; gap: 6px; flex-wrap: wrap; }
-    .hero-title { font-size: 13px; font-weight: 700; color: var(--gold-bright); }
-    .stat-chips { display: flex; gap: 5px; align-items: center; font-size: 11px; }
-    .items-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; font-size: 11px; }
-    .item-chip { background: #040c17; border: 1px solid var(--border-gold-dim); color: var(--gold-bright); padding: 2px 7px; border-radius: 4px; }
-    .item-price { color: var(--gold); font-size: 10px; margin-left: 3px; }
-    .skill-seq { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
-    .skill-cell { width: 20px; height: 20px; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
-    .sk-Q { background: rgba(10, 200, 185, 0.2); color: #5eead4; border: 1px solid rgba(10, 200, 185, 0.5); }
-    .sk-W { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); }
-    .sk-E { background: rgba(200, 170, 110, 0.22); color: #fde68a; border: 1px solid rgba(200, 170, 110, 0.55); }
-    .sk-R { background: rgba(217, 70, 239, 0.24); color: #f0abfc; border: 1px solid rgba(217, 70, 239, 0.55); }
+    /* Items & Skills */
+    .items-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; font-size: 11px; }
+    .item-chip { background: var(--bg-soft); border: 1px solid var(--border); color: var(--ink); padding: 3px 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; }
+    .item-price { color: var(--gold); font-size: 10px; font-weight: 600; }
+    .skill-seq { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 5px; }
+    .skill-cell { width: 21px; height: 21px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; border: 1px solid var(--border); }
+    .sk-Q { background: rgba(15, 118, 110, 0.14); color: var(--cyan); }
+    .sk-W { background: rgba(21, 128, 61, 0.14); color: var(--pos); }
+    .sk-E { background: rgba(161, 98, 7, 0.14); color: var(--gold); }
+    .sk-R { background: rgba(147, 51, 234, 0.16); color: var(--prismatic); }
 
-    .empty-state { text-align: center; padding: 22px 14px; color: var(--muted); font-size: 12px; line-height: 1.8; border: 1px dashed var(--border-gold-dim); border-radius: 6px; }
-    .statusbar { padding: 5px 12px; font-size: 11px; color: var(--muted); background: #020810; border-top: 1px solid var(--gold-dark); display: flex; justify-content: space-between; }
+    /* Scout & Benchmark */
+    .scout-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .scout-row {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .scout-row.local { border-color: var(--cyan); background: var(--bg-card); }
+    .premade-badge { background: rgba(147, 51, 234, 0.15); border: 1px solid rgba(147, 51, 234, 0.45); color: var(--prismatic); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700; }
+    .mmr-pill { font-family: var(--serif); font-size: 14px; font-weight: 700; color: var(--ink); }
 
-    /* Modals */
-    .modal-backdrop { position: fixed; inset: 0; background: rgba(1, 10, 19, 0.82); display: none; align-items: center; justify-content: center; z-index: 50; }
-    .modal-backdrop.open { display: flex; }
-    .modal { width: 380px; background: #091424; border: 1px solid var(--gold); border-radius: 8px; padding: 14px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7); }
-    .modal-title { font-size: 14px; font-weight: 700; color: var(--gold-bright); margin-bottom: 10px; display: flex; justify-content: space-between; }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
     .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
     .field input { width: 100%; }
     .bar-wrap { margin-top: 8px; }
     .bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
-    .bar-track { height: 7px; background: #030912; border: 1px solid var(--border-gold-dim); border-radius: 4px; overflow: hidden; }
-    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--gold)); }
-    pre.diag-box { background: #020810; border: 1px solid var(--border-gold-dim); border-radius: 6px; padding: 10px; font-size: 11px; color: var(--cyan); overflow-x: auto; max-height: 220px; }
-    .scout-modal { width: 520px; max-width: 94vw; max-height: 82vh; overflow-y: auto; }
-    .scout-sec { margin-top: 8px; }
-    .scout-sec-head { font-size: 11px; font-weight: 700; color: var(--gold); display: flex; justify-content: space-between; margin-bottom: 4px; }
-    .scout-row { background: #040c17; border: 1px solid var(--border-gold-dim); border-radius: 5px; padding: 6px 8px; margin-bottom: 5px; font-size: 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .scout-row.local { border-color: var(--cyan); background: rgba(10, 200, 185, 0.08); }
-    .premade-badge { background: rgba(217, 70, 239, 0.22); border: 1px solid rgba(217, 70, 239, 0.6); color: #f0abfc; padding: 1px 5px; border-radius: 3px; font-size: 10px; font-weight: 700; }
-    .mmr-badge { background: rgba(200, 170, 110, 0.16); border: 1px solid var(--gold-dark); color: var(--gold-bright); padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 700; }
-    .str-carry { color: var(--cyan); font-weight: 700; }
-    .str-good { color: #6ee7b7; font-weight: 700; }
-    .str-bad { color: var(--red); font-weight: 700; }
+    .bar-track { height: 7px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--ink); }
+
+    .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+    .setting-row:last-child { border-bottom: none; }
+    pre.diag-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 11px; color: var(--ink-soft); overflow-x: auto; max-height: 240px; }
+
+    /* Data Tables (Tab 02) */
+    .data-table-wrap { max-height: 410px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+    table.hex-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    table.hex-table th { position: sticky; top: 0; background: var(--bg-sidebar); color: var(--muted); font-weight: 600; text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+    table.hex-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: middle; }
+    table.hex-table tr:hover td { background: var(--bg-soft); }
+    .search-input { background: var(--bg-card); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 9px; font-size: 11px; outline: none; width: 170px; }
+
+    /* Match History (Tab 03 - 本期战绩) */
+    .rec-header-strip { display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; flex-wrap: wrap; }
+    .rec-title-big { font-family: var(--serif); font-size: 20px; font-weight: 700; color: var(--ink); }
+    .rec-kpi-inline { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+    .rec-kpi-inline .num { font-family: var(--serif); font-size: 19px; font-weight: 700; color: var(--ink); margin-left: 4px; }
+    .rec-layout { display: grid; grid-template-columns: 205px 1fr; gap: 11px; align-items: start; }
+    .rec-side { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .rec-side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .rec-stat-v { font-family: var(--serif); font-size: 14px; font-weight: 700; color: var(--ink); }
+    .rec-stat-k { font-size: 10px; color: var(--muted); }
+    .rec-list-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .match-row { display: grid; grid-template-columns: 1.9fr 1fr 0.7fr 0.75fr 0.75fr 0.75fr 1.6fr; align-items: center; gap: 6px; padding: 8px 4px; border-bottom: 1px solid var(--border); font-size: 11px; }
+    .match-row.head { color: var(--muted); font-size: 10px; font-weight: 600; padding: 4px 4px 7px; }
+    .match-hero-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .champ-icon { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-strong); object-fit: cover; flex-shrink: 0; background: var(--bg-soft); }
+    .champ-icon-sm { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--border); object-fit: cover; vertical-align: middle; margin-right: 5px; }
+    .match-score { font-family: var(--serif); font-size: 15px; font-weight: 700; color: var(--ink); }
+    .match-items { display: flex; gap: 3px; flex-wrap: nowrap; }
+    .match-item-img { width: 20px; height: 20px; border-radius: 3px; border: 1px solid var(--border); background: var(--bg-soft); }
+
+    /* Bottom Statusbar */
+    .statusbar {
+      height: 26px;
+      flex-shrink: 0;
+      padding: 0 14px;
+      font-size: 10px;
+      color: var(--muted);
+      background: var(--bg-sidebar);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .empty-state { text-align: center; padding: 20px; color: var(--muted); font-size: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; }
   </style>
 </head>
 <body>
-  <div class="titlebar">
-    <div class="brand pywebview-drag-region">
-      <svg class="hex-logo" viewBox="0 0 24 24" fill="none">
-        <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#c8aa6e" stroke-width="1.8" fill="rgba(10,200,185,0.16)"/>
-        <polygon points="12,6 17,9 17,15 12,18 7,15 7,9" stroke="#0ac8b9" stroke-width="1.4" fill="none"/>
+  <!-- Left Sidebar -->
+  <aside class="sidebar">
+    <div class="side-brand pywebview-drag-region">
+      <svg class="side-logo" viewBox="0 0 24 24" fill="none">
+        <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="currentColor" stroke-width="1.8" fill="none"/>
+        <polygon points="12,6.5 16.8,9.2 16.8,14.8 12,17.5 7.2,14.8 7.2,9.2" stroke="currentColor" stroke-width="1.3" fill="none"/>
       </svg>
-      <span id="pulseDot" class="pulse-dot"></span>
-      <span id="brandTitle">HEXBOX · 海克斯助手</span>
+      <div>
+        <div class="side-title">HexBox</div>
+        <div class="side-ver" id="sidePatch">v1.1 · 数据 -</div>
+      </div>
     </div>
-    <div class="win-actions">
-      <button class="icon-btn" onclick="openScoutModal()">全员战绩</button>
-      <button class="icon-btn" onclick="openBenchmarkModal()">对局基准</button>
-      <button class="icon-btn" onclick="openDiagModal()">诊断</button>
-      <button class="icon-btn" id="miniBtn" onclick="toggleMini()">收起</button>
-      <button class="icon-btn close" onclick="closeApp()">✕</button>
-    </div>
-  </div>
 
-  <div class="main-content">
-    <div class="panel">
-      <div class="control-row">
-        <div class="hero-select-wrap">
-          <span style="font-size:11px;color:var(--muted)">英雄</span>
-          <select id="heroSelect" onchange="updateSetting({hero_name: this.value})"></select>
+    <div class="nav-label">工作台</div>
+    <nav class="nav-list">
+      <button class="nav-item active" data-tab="rec" onclick="switchTab('rec', '推荐')"><span class="nav-num">01</span><span>推荐</span></button>
+      <button class="nav-item" data-tab="data" onclick="switchTab('data', '数据')"><span class="nav-num">02</span><span>数据</span></button>
+      <button class="nav-item" data-tab="record" onclick="switchTab('record', '战绩')"><span class="nav-num">03</span><span>战绩</span></button>
+      <button class="nav-item" data-tab="match" onclick="switchTab('match', '对局')"><span class="nav-num">04</span><span>对局</span></button>
+      <button class="nav-item" data-tab="premade" onclick="switchTab('premade', '开黑')"><span class="nav-num">05</span><span>开黑</span></button>
+      <button class="nav-item" data-tab="settings" onclick="switchTab('settings', '设置')"><span class="nav-num">06</span><span>设置</span></button>
+    </nav>
+
+    <div class="side-footer-card">
+      <div class="side-footer-top"><span>Hex Free</span><span class="sec-sub">本地版</span></div>
+      <div class="side-footer-sub">离线可用 · 持续优化</div>
+    </div>
+  </aside>
+
+  <!-- Main Shell -->
+  <div class="main-shell">
+    <header class="topbar">
+      <div class="crumb pywebview-drag-region">
+        <span id="pulseDot" class="pulse-dot"></span>
+        <span id="brandTitle">HexBox · 推荐</span>
+      </div>
+      <div class="top-actions">
+        <button class="win-btn" title="切换浅色/深色主题" onclick="toggleTheme()">☾</button>
+        <button class="win-btn" title="刷新状态" onclick="fetchState()">↻</button>
+        <button class="win-btn" id="miniBtn" title="收起/展开迷你悬浮条 (F8)" onclick="toggleMini()">◳</button>
+        <button class="win-btn" title="最小化" onclick="minimizeApp()">—</button>
+        <button class="win-btn" title="最大化/还原" onclick="toggleMaximize()">□</button>
+        <button class="win-btn close" title="关闭" onclick="closeApp()">✕</button>
+      </div>
+    </header>
+
+    <main class="workspace-scroll">
+      <!-- TAB 01: 推荐 -->
+      <section class="tab-pane active" id="tab-rec">
+        <div class="toolbar-row">
+          <div class="btn-group">
+            <button class="btn" onclick="switchTab('settings', '设置'); loadDiagnostics();">一键自检与诊断</button>
+            <button class="btn btn-dark" onclick="triggerScan('capture')">截屏识别 (F9)</button>
+          </div>
+          <div class="btn-group">
+            <select id="heroSelect" onchange="updateSetting({hero_name: this.value})"></select>
+            <div class="pill-group" id="stagePills" title="当前是第几轮选海克斯">
+              <button class="pill" data-stage="1" onclick="updateSetting({stage:1})">第1轮</button>
+              <button class="pill" data-stage="2" onclick="updateSetting({stage:2})">第2轮</button>
+              <button class="pill" data-stage="3" onclick="updateSetting({stage:3})">第3轮</button>
+              <button class="pill" data-stage="4" onclick="updateSetting({stage:4})">第4轮</button>
+            </div>
+            <div class="pill-group" id="compPills" title="敌方阵容伤害偏向">
+              <button class="pill" data-comp="balanced" onclick="updateSetting({enemy_comp:'balanced'})">敌方均衡</button>
+              <button class="pill" data-comp="physical" onclick="updateSetting({enemy_comp:'physical'})">敌方偏物理</button>
+              <button class="pill" data-comp="magic" onclick="updateSetting({enemy_comp:'magic'})">敌方偏法师</button>
+            </div>
+          </div>
         </div>
-        <div class="pill-group" id="stagePills">
-          <button class="pill" data-stage="1" onclick="updateSetting({stage:1})">S1</button>
-          <button class="pill" data-stage="2" onclick="updateSetting({stage:2})">S2</button>
-          <button class="pill" data-stage="3" onclick="updateSetting({stage:3})">S3</button>
-          <button class="pill" data-stage="4" onclick="updateSetting({stage:4})">S4</button>
+
+        <!-- Editorial Hero Card -->
+        <div class="hero-banner">
+          <div class="hero-banner-left">
+            <div>
+              <div class="hero-banner-name" id="heroBannerName">-</div>
+              <div class="hero-banner-sub" id="heroBannerSub">数据包加载中...</div>
+            </div>
+            <div class="kpi-row">
+              <div>
+                <div class="kpi-label">全服胜率</div>
+                <div class="kpi-value" id="kpiWinRate">-</div>
+                <div class="kpi-sub" id="kpiRankSub">全英雄排名 -</div>
+              </div>
+              <div>
+                <div class="kpi-label">选取率</div>
+                <div class="kpi-value" id="kpiPickRate">-</div>
+                <div class="kpi-sub" id="kpiPhaseSub">当前状态：待命</div>
+              </div>
+            </div>
+            <div class="metric-strip">
+              <div class="metric-cell"><div class="metric-val" id="mPhys">-</div><div class="metric-lbl">物理伤害占比</div></div>
+              <div class="metric-cell"><div class="metric-val" id="mMagic">-</div><div class="metric-lbl">魔法伤害占比</div></div>
+              <div class="metric-cell"><div class="metric-val" id="mSkill">-</div><div class="metric-lbl">主副加点</div></div>
+              <div class="metric-cell" style="display:flex;flex-direction:column;gap:4px;justify-content:center;">
+                <div style="display:flex;gap:5px;">
+                  <button class="btn" style="padding:3px 7px;font-size:10px;" onclick="syncItemSet()">写入装备</button>
+                  <button class="btn" style="padding:3px 7px;font-size:10px;" onclick="syncRunes()">写入符文</button>
+                </div>
+                <a id="heroInsightLink" href="#" target="_blank" style="font-size:10px;color:var(--cyan);text-decoration:none;">查看英雄百科 ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="hero-splash-wrap">
+            <img id="heroSplashImg" class="hero-splash-img" src="" alt="" onerror="this.style.display='none'" />
+            <div class="hero-splash-fade"></div>
+          </div>
+          <div class="splash-caption" id="splashCaption">当前英雄</div>
         </div>
-      </div>
 
-      <div class="control-row">
-        <div class="pill-group" id="compPills">
-          <button class="pill" data-comp="balanced" onclick="updateSetting({enemy_comp:'balanced'})">均衡</button>
-          <button class="pill" data-comp="physical" onclick="updateSetting({enemy_comp:'physical'})">偏物理AD</button>
-          <button class="pill" data-comp="magic" onclick="updateSetting({enemy_comp:'magic'})">偏魔法AP</button>
+        <div id="postgameBanner" class="banner-strip"></div>
+        <div id="rerollBanner" class="banner-strip"></div>
+        <div class="picked-bar" id="pickedBar"></div>
+
+        <!-- Active 3-card OCR recommendations OR Pre-game bench & top augments -->
+        <div id="cardsContainer"></div>
+
+        <!-- Quick Build Row -->
+        <div class="card">
+          <div class="sec-head">
+            <span>公式出装与加点</span>
+            <span class="sec-sub" id="skillOrderText">-</span>
+          </div>
+          <div class="items-row" id="starterRow"></div>
+          <div class="items-row" id="coreRow"></div>
+          <div class="skill-seq" id="skillSeqGrid"></div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <label class="toggle-label"><input type="checkbox" id="autoWatchChk" onchange="updateSetting({auto_watch:this.checked})"/>自动弹窗</label>
-          <label class="toggle-label"><input type="checkbox" id="autoCollapseChk" onchange="updateSetting({auto_collapse:this.checked})"/>自动收起</label>
-          <label class="toggle-label"><input type="checkbox" id="overlayChk" onchange="updateSetting({overlay_enabled:this.checked})"/>原位贴片</label>
-          <label class="toggle-label"><input type="checkbox" id="inGameOnlyChk" onchange="updateSetting({only_in_game_watch:this.checked})"/>仅对局监听</label>
-          <label class="toggle-label" title="贴片透明度">透明<input type="range" id="alphaRange" min="0.4" max="1.0" step="0.05" style="width:54px;accent-color:var(--cyan);" onchange="updateSetting({overlay_alpha:Number(this.value)})"/></label>
+      </section>
+
+      <!-- TAB 02: 数据 -->
+      <section class="tab-pane" id="tab-data">
+        <div class="toolbar-row">
+          <div class="btn-group">
+            <div class="pill-group">
+              <button class="pill active" id="catHeroBtn" onclick="switchCatalogView('heroes')">英雄胜率榜</button>
+              <button class="pill" id="catAugBtn" onclick="switchCatalogView('augments')">海克斯统计</button>
+            </div>
+            <input type="text" class="search-input" id="catSearch" placeholder="搜索英雄或海克斯..." oninput="renderCatalogTable()"/>
+            <select id="catRarityFilter" style="display:none;font-size:11px;padding:3px 6px;" onchange="renderCatalogTable()">
+              <option value="all">全部稀有度</option>
+              <option value="棱彩">棱彩</option>
+              <option value="黄金">黄金</option>
+              <option value="白银">白银</option>
+            </select>
+          </div>
+          <div class="btn-group">
+            <span class="sec-sub" id="catalogMeta">版本数据加载中...</span>
+            <button class="btn btn-dark" onclick="reloadLiveData()">↻ 实时更新数据</button>
+          </div>
         </div>
-      </div>
-
-      <div class="control-row">
-        <div style="display:flex;gap:6px;">
-          <button class="btn-primary" onclick="triggerScan('capture')">截屏识别 (F9)</button>
-          <button class="btn-emerald" onclick="triggerScan('mock')">模拟自动弹窗</button>
+        <div class="data-table-wrap" id="catalogTableWrap">
+          <div class="empty-state">正在加载当前版本英雄与海克斯统计...</div>
         </div>
-        <span id="enemyPreview" style="font-size:11px;color:var(--cyan);"></span>
-      </div>
-
-      <div class="control-row picked-bar" id="pickedBar"></div>
-    </div>
-
-    <div id="rerollBanner" class="reroll-banner"></div>
-    <div id="postgameBanner" class="reroll-banner" style="display:none;"></div>
-
-    <div id="cardsContainer" class="cards-list">
-      <div class="empty-state">
-        自动监听已就绪 · 支持 LCU 选人联动 & 对局实时同步 (F8 显隐 / F9 识别)<br/>
-        检测到海克斯三选一界面时自动弹窗推荐，也可点击上方【模拟自动弹窗】预览
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="hero-header">
-        <div class="hero-title" id="heroTitle">-</div>
-        <div class="stat-chips">
-          <span class="tag" id="heroWr">胜率 -</span>
-          <span class="tag" id="heroPr">选取 -</span>
-          <button class="btn-gold" onclick="syncItemSet()">写入装备集</button>
-          <button class="btn-emerald" style="padding:3px 8px;" onclick="syncRunes()">写入符文</button>
-          <a id="heroInsightLink" class="link-btn" target="_blank" href="#">百科 ↗</a>
+        <div class="card">
+          <div class="sec-head"><span>当前英雄阵容克制增幅</span><span class="sec-sub" id="dataHeroLabel">-</span></div>
+          <div class="comp-row" id="dataCompRow"></div>
+          <div class="aug-mini-grid" id="dataTopAugs" style="display:none;"></div>
         </div>
-      </div>
-      <div class="items-row" id="starterRow"></div>
-      <div class="items-row" id="coreRow"></div>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px;" id="skillOrderText"></div>
-      <div class="skill-seq" id="skillSeqGrid"></div>
-    </div>
-  </div>
+      </section>
 
-  <div class="statusbar">
-    <span id="statusText">初始化中...</span>
-    <span id="telemetryText">F8显隐 · F9识别</span>
-  </div>
-
-  <!-- Postgame Benchmark Modal -->
-  <div class="modal-backdrop" id="benchModal">
-    <div class="modal">
-      <div class="modal-title">
-        <span id="benchTitle">对局表现全服分位</span>
-        <button class="icon-btn close" onclick="closeModal('benchModal')">✕</button>
-      </div>
-      <div class="form-grid">
-        <div class="field"><label>时长 (分钟)</label><input type="number" id="bMin" value="18"/></div>
-        <div class="field"><label>总输出伤害</label><input type="number" id="bDmg" value="42000"/></div>
-        <div class="field"><label>总承受伤害</label><input type="number" id="bTaken" value="25000"/></div>
-        <div class="field"><label>总治疗量</label><input type="number" id="bHeal" value="4500"/></div>
-      </div>
-      <button class="btn-primary" style="width:100%" onclick="calcBenchmark()">计算全服排名</button>
-      <div id="benchResult" style="margin-top:10px;"></div>
-    </div>
-  </div>
-
-  <!-- Full-Lobby Scout Modal -->
-  <div class="modal-backdrop" id="scoutModal">
-    <div class="modal scout-modal">
-      <div class="modal-title">
-        <span>全员隐藏分 · 开黑识别 · 战绩速览</span>
-        <div style="display:flex;gap:6px;">
-          <button class="icon-btn" onclick="loadScoutData()">刷新</button>
-          <button class="icon-btn close" onclick="closeModal('scoutModal')">✕</button>
+      <!-- TAB 03: 战绩 -->
+      <section class="tab-pane" id="tab-record">
+        <div class="rec-header-strip">
+          <div>
+            <div style="display:flex;align-items:baseline;gap:10px;">
+              <span class="rec-title-big">本期战绩</span>
+              <span class="sec-sub" id="histSummonerSub">未连接客户端</span>
+            </div>
+          </div>
+          <div class="rec-kpi-inline">
+            <span class="sec-sub">对局评分<span class="num" id="histAvgScore">-</span></span>
+            <span class="sec-sub">胜负<span class="num" id="histWL">-</span></span>
+            <span class="sec-sub">胜率<span class="num" id="histWR">-</span></span>
+            <span class="sec-sub">均 KDA<span class="num" id="histKDA">-</span></span>
+            <button class="btn btn-dark" onclick="loadMyHistory()">↻ 刷新战绩</button>
+          </div>
         </div>
-      </div>
-      <div id="scoutStatus" style="font-size:11px;color:var(--cyan);margin-bottom:6px;">点击刷新查询当前对局全员...</div>
-      <div id="scoutBody"></div>
-    </div>
-  </div>
 
-  <!-- Diagnostics Modal -->
-  <div class="modal-backdrop" id="diagModal">
-    <div class="modal">
-      <div class="modal-title">
-        <span>系统诊断与性能埋点 (脱敏)</span>
-        <button class="icon-btn close" onclick="closeModal('diagModal')">✕</button>
-      </div>
-      <pre class="diag-box" id="diagBox">加载中...</pre>
-    </div>
+        <div class="rec-layout">
+          <div class="rec-side">
+            <div>
+              <div class="kpi-label">当前预估分</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <div class="kpi-value" style="font-size:32px;" id="histMMR">-</div>
+                <span class="tag" id="histRank">-</span>
+              </div>
+            </div>
+            <div class="rec-side-grid">
+              <div><div class="rec-stat-k">均 KDA</div><div class="rec-stat-v" id="sideKDA">-</div></div>
+              <div><div class="rec-stat-k">胜率</div><div class="rec-stat-v" id="sideWR">-</div></div>
+              <div><div class="rec-stat-k">场均输出</div><div class="rec-stat-v" id="sideDmg">-</div></div>
+              <div><div class="rec-stat-k">场均承伤</div><div class="rec-stat-v" id="sideTaken">-</div></div>
+              <div><div class="rec-stat-k">场均经济</div><div class="rec-stat-v" id="sideGold">-</div></div>
+              <div><div class="rec-stat-k">每分钟补刀</div><div class="rec-stat-v" id="sideCS">-</div></div>
+            </div>
+            <div>
+              <div class="sec-head" style="margin-bottom:5px;"><span>英雄使用</span><span class="sec-sub">近 30 场</span></div>
+              <div id="histTopHeroes" style="display:flex;flex-direction:column;gap:5px;"></div>
+            </div>
+          </div>
+
+          <div class="rec-list-wrap">
+            <div class="toolbar-row" style="margin-bottom:6px;">
+              <div class="btn-group">
+                <span style="font-size:11px;color:var(--muted);">英雄筛选:</span>
+                <select id="histHeroFilter" onchange="renderHistoryList()" style="font-size:11px;padding:2px 6px;">
+                  <option value="all">全部</option>
+                </select>
+                <label class="sec-sub" style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="histAramOnly" checked onchange="renderHistoryList()"/>仅看大乱斗/海克斯
+                </label>
+              </div>
+              <span class="sec-sub" id="histCountSub">-</span>
+            </div>
+            <div class="match-row head">
+              <span>英雄 / 对局</span><span>KDA</span><span>评分</span><span>输出</span><span>承伤</span><span>经济</span><span>装备</span>
+            </div>
+            <div id="histMatchList" style="max-height:420px;overflow-y:auto;">
+              <div class="empty-state">点击上方「刷新战绩」拉取本人海克斯大乱斗过往战绩</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 04: 对局 -->
+      <section class="tab-pane" id="tab-match">
+        <div class="toolbar-row">
+          <span id="scoutStatus" style="font-size:12px;color:var(--muted);">点击刷新拉取当前对局全员隐藏分与近 10 场战绩</span>
+          <button class="btn btn-dark" onclick="loadScoutData()">刷新全员战绩</button>
+        </div>
+        <div id="scoutBody"></div>
+      </section>
+
+      <!-- TAB 05: 开黑 -->
+      <section class="tab-pane" id="tab-premade">
+        <div class="toolbar-row">
+          <span style="font-size:12px;color:var(--muted);">基于同阵营近 10 场共同对局自动识别双排 / 三排 / 五排车队</span>
+          <button class="btn btn-dark" onclick="loadScoutData()">重新检测开黑</button>
+        </div>
+        <div id="premadeBody"><div class="empty-state">点击上方「重新检测开黑」或在进入选人/对局后自动识别</div></div>
+      </section>
+
+      <!-- TAB 06: 设置 -->
+      <section class="tab-pane" id="tab-settings">
+        <div class="card">
+          <div class="sec-head"><span>悬浮与监听设置</span><span class="sec-sub">自动保存至本地 config.json</span></div>
+          <div class="setting-row">
+            <span>检测到海克斯自动弹窗（关闭原位贴片时生效）</span>
+            <input type="checkbox" id="autoWatchChk" onchange="updateSetting({auto_watch:this.checked})"/>
+          </div>
+          <div class="setting-row">
+            <span>海克斯选完后自动收起贴片</span>
+            <input type="checkbox" id="autoCollapseChk" onchange="updateSetting({auto_collapse:this.checked})"/>
+          </div>
+          <div class="setting-row">
+            <span>开启游戏内海克斯原位贴片 & 选人顶部胜率条</span>
+            <input type="checkbox" id="overlayChk" onchange="updateSetting({overlay_enabled:this.checked})"/>
+          </div>
+          <div class="setting-row">
+            <span>仅在对局中开启后台自动截屏监听（推荐，省资源防误触）</span>
+            <input type="checkbox" id="inGameOnlyChk" onchange="updateSetting({only_in_game_watch:this.checked})"/>
+          </div>
+          <div class="setting-row">
+            <span>原位贴片透明度</span>
+            <input type="range" id="alphaRange" min="0.4" max="1.0" step="0.05" style="width:140px;" onchange="updateSetting({overlay_alpha:Number(this.value)})"/>
+          </div>
+        </div>
+        <div class="card">
+          <div class="sec-head">
+            <span>系统诊断与 LCU 连接状态</span>
+            <button class="btn" style="padding:2px 8px;" onclick="loadDiagnostics()">刷新诊断</button>
+          </div>
+          <pre class="diag-box" id="diagBox">点击刷新诊断加载...</pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="statusText">HEXBOX · 初始化中...</span>
+      <span id="telemetryText">F8 显隐 · F9 识别</span>
+    </footer>
   </div>
 
   <script>
     let currentState = null;
     let isMini = false;
+    let activeTab = 'rec';
+    let activeTabTitle = '推荐';
+
+    function switchTab(id, title) {
+      activeTab = id;
+      activeTabTitle = title;
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + id));
+      document.getElementById('brandTitle').textContent = isMini && currentState
+        ? `HexBox · ${currentState.hero_name}`
+        : `HexBox · ${title}`;
+      if (id === 'data') loadCatalog();
+      if (id === 'record') loadMyHistory();
+      if (id === 'match' || id === 'premade') loadScoutData();
+      if (id === 'settings') loadDiagnostics();
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle('dark');
+    }
 
     async function fetchState() {
       try {
@@ -464,7 +845,6 @@
 
     async function triggerScan(mode) {
       document.getElementById('statusText').textContent = mode === 'mock' ? '正在模拟自动识别...' : '正在截屏识别...';
-      if (mode === 'mock' && window.pywebview && !isMini) toggleMini();
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -475,10 +855,11 @@
 
     function renderState(s) {
       currentState = s;
+      document.getElementById('sidePatch').textContent = `v1.1 · 数据 ${s.patch || '-'}`;
       const dot = document.getElementById('pulseDot');
       dot.className = s.in_game ? 'pulse-dot ingame' : 'pulse-dot';
       const phaseLabel = s.gameflow_phase && s.gameflow_phase !== 'None' ? s.gameflow_phase : (s.in_game ? 'InProgress' : '待命');
-      document.getElementById('brandTitle').textContent = isMini ? `HEXBOX · ${s.hero_name}` : `HEXBOX · ${phaseLabel}`;
+      document.getElementById('brandTitle').textContent = isMini ? `HexBox · ${s.hero_name}` : `HexBox · ${activeTabTitle}`;
 
       const sel = document.getElementById('heroSelect');
       if (sel.options.length === 0 && s.champions) {
@@ -494,156 +875,166 @@
       document.querySelectorAll('#stagePills .pill').forEach(btn => btn.classList.toggle('active', Number(btn.dataset.stage) === s.stage));
       document.querySelectorAll('#compPills .pill').forEach(btn => btn.classList.toggle('comp-active', btn.dataset.comp === s.enemy_comp));
 
-      document.getElementById('autoWatchChk').checked = s.auto_watch;
-      document.getElementById('autoCollapseChk').checked = s.auto_collapse;
-      const ovChk = document.getElementById('overlayChk');
-      if (ovChk && s.overlay_enabled != null) ovChk.checked = s.overlay_enabled;
-      const igChk = document.getElementById('inGameOnlyChk');
-      if (igChk && s.only_in_game_watch != null) igChk.checked = s.only_in_game_watch;
-      const alphaEl = document.getElementById('alphaRange');
-      if (alphaEl && s.overlay_alpha != null) alphaEl.value = s.overlay_alpha;
-
-      const pg = document.getElementById('postgameBanner');
-      if (pg && s.last_postgame_eval) {
-        const e = s.last_postgame_eval;
-        pg.style.display = 'flex';
-        pg.innerHTML = `<span><b>赛后表现 (${e.hero_name})</b> · 输出 ${e.dmg_per_min}/分 (前${100 - (e.dmg_percentile || 0)}%) · 承伤 ${e.taken_per_min}/分</span><span>样本 ${e.games}</span>`;
-      } else if (pg) {
-        pg.style.display = 'none';
-      }
-      document.getElementById('enemyPreview').textContent = s.enemy_champions && s.enemy_champions.length ? `敌方: ${s.enemy_champions.slice(0,3).join('/')}...` : '';
-      document.getElementById('statusText').textContent = s.status_text;
+      document.getElementById('autoWatchChk').checked = !!s.auto_watch;
+      document.getElementById('autoCollapseChk').checked = !!s.auto_collapse;
+      if (s.overlay_enabled != null) document.getElementById('overlayChk').checked = s.overlay_enabled;
+      if (s.only_in_game_watch != null) document.getElementById('inGameOnlyChk').checked = s.only_in_game_watch;
+      if (s.overlay_alpha != null) document.getElementById('alphaRange').value = s.overlay_alpha;
 
       const t = s.telemetry || {};
-      document.getElementById('telemetryText').textContent = `v${s.patch} · ${t.last_ocr_ms || 0}ms · ${s.signal_source}`;
+      const lcuTxt = s.lcu_connected ? '已连接' : '未连接';
+      document.getElementById('statusText').textContent = `HEXBOX · 客户端 ${lcuTxt} · ${s.status_text}`;
+      document.getElementById('telemetryText').textContent = `v${s.patch} · ${t.last_ocr_ms || 0}ms · F8 显隐 / F9 识别`;
 
-      // Picked bar
-      const picked = s.picked_augments || [];
-      document.getElementById('pickedBar').innerHTML = picked.length
-        ? `<span>已选强化:</span>` + picked.map(n => `<span class="picked-chip" onclick="pickAugment('${n}')">${n} ✕</span>`).join('') + `<span class="link-btn" onclick="pickAugment('', 'clear')">清空</span>`
-        : `<span>已选强化: 暂无（点击下方卡片【+ 选定】可记录并联动重掷计算）</span>`;
+      // Postgame auto banner
+      const pg = document.getElementById('postgameBanner');
+      if (s.last_postgame_eval) {
+        const e = s.last_postgame_eval;
+        pg.style.display = 'flex';
+        pg.innerHTML = `<span><b>赛后表现 (${e.hero_name})</b> · 输出 ${e.dmg_per_min}/分 (前${100 - (e.dmg_percentile || 0)}%) · 承伤 ${e.taken_per_min}/分</span><span>全服样本 ${e.games}</span>`;
+      } else {
+        pg.style.display = 'none';
+      }
 
-      // Reroll advice
+      // Reroll banner
       const rb = document.getElementById('rerollBanner');
       if (s.reroll_advice) {
         rb.style.display = 'flex';
-        rb.className = s.reroll_advice.recommend_reroll ? 'reroll-banner warn' : 'reroll-banner';
-        rb.innerHTML = `<span><b>重掷分析</b>：${s.reroll_advice.summary}</span><span>期望变化 ${s.reroll_advice.expected_gain >= 0 ? '+' : ''}${s.reroll_advice.expected_gain}</span>`;
+        rb.className = s.reroll_advice.recommend_reroll ? 'banner-strip warn' : 'banner-strip';
+        rb.innerHTML = `<span><b>换卡建议</b>：${s.reroll_advice.summary}</span><span>换卡预期 ${s.reroll_advice.expected_gain >= 0 ? '+' : ''}${s.reroll_advice.expected_gain}分</span>`;
       } else {
         rb.style.display = 'none';
       }
 
+      // Picked bar
+      const picked = s.picked_augments || [];
+      document.getElementById('pickedBar').innerHTML = picked.length
+        ? `<span>已选海克斯：</span>` + picked.map(n => `<span class="picked-chip" onclick="pickAugment('${n}')">${n} ✕</span>`).join('') + `<button class="btn" style="padding:1px 7px;font-size:10px;" onclick="pickAugment('', 'clear')">清空</button>`
+        : `<span>已选海克斯：暂无（点击卡片「+ 选定」可开启协同加权与重掷计算）</span>`;
+
+      renderHeroBanner(s.hero_guide, s.pregame_insights, phaseLabel, s.patch);
       const recs = s.recommendations || [];
       if (recs.length) {
         renderCards(recs, picked);
       } else {
-        renderPregameInsights(s.pregame_insights, s.gameflow_phase);
+        renderPregamePanel(s.pregame_insights, s.gameflow_phase);
       }
+      renderDataTab(s.pregame_insights);
       renderHeroGuide(s.hero_guide);
     }
 
-    function renderPregameInsights(ins, phase) {
-      const box = document.getElementById('cardsContainer');
-      if (!ins) return;
-      const wrStr = ins.win_rate != null ? `${(ins.win_rate * 100).toFixed(1)}%` : '-';
-      const rankStr = ins.win_rate_rank ? `全英雄第 ${ins.win_rate_rank}/${ins.total_champions} 名` : '暂无排名';
-      const dp = ins.damage_profile || {};
-      const dmgStr = (dp.physical != null || dp.magic != null)
-        ? `物理 ${Math.round((dp.physical || 0) * 100)}% / 魔法 ${Math.round((dp.magic || 0) * 100)}%`
-        : '';
+    function renderHeroBanner(g, ins, phaseLabel, patch) {
+      if (!g) return;
+      document.getElementById('heroBannerName').textContent = g.hero_name;
+      document.getElementById('heroBannerSub').textContent = `大乱斗数据 v${patch} · 当前阶段：${phaseLabel}`;
+      document.getElementById('kpiWinRate').textContent = g.win_rate != null ? `${(g.win_rate * 100).toFixed(1)}%` : '-';
+      document.getElementById('kpiRankSub').textContent = ins && ins.win_rate_rank ? `全英雄第 ${ins.win_rate_rank} / ${ins.total_champions} 名` : '全服排名 -';
+      document.getElementById('kpiPickRate').textContent = g.pick_rate != null ? `${(g.pick_rate * 100).toFixed(1)}%` : '-';
+      document.getElementById('kpiPhaseSub').textContent = `当前状态：${phaseLabel}`;
 
-      const benchHtml = (ins.bench_ranking && ins.bench_ranking.length > 1)
-        ? `<div class="panel" style="padding:8px 10px;">
-            <div class="pregame-sec-title"><span>选人备选英雄胜率对比</span><span style="color:var(--cyan);font-weight:400;">点击可预览</span></div>
-            <div class="bench-list">
-              ${ins.bench_ranking.map((b, idx) => `
-                <div class="bench-chip ${b.is_current ? 'current' : ''}" onclick="updateSetting({hero_name:'${b.hero_name}'})">
-                  <span style="color:var(--muted)">#${idx + 1}</span>
-                  <b>${b.hero_name}</b>
-                  <span class="${(b.win_rate || 0) >= 0.5 ? 'pos' : 'neg'}">${b.win_rate != null ? (b.win_rate * 100).toFixed(1) + '%' : '-'}</span>
-                  ${b.is_current ? '<span class="tag" style="color:var(--gold-bright)">当前</span>' : ''}
-                </div>`).join('')}
-            </div>
-          </div>`
-        : `<div style="font-size:11px;color:var(--muted);padding:0 2px;">
-            ${phase === 'ChampSelect' ? '选人中：暂未检测到备选英雄池（骰子池）' : '待命中：进入选人阶段 (ChampSelect) 后将自动读取备选英雄胜率对比'}
-          </div>`;
+      const dp = (ins && ins.damage_profile) || {};
+      document.getElementById('mPhys').textContent = dp.physical != null ? `${Math.round(dp.physical * 100)}%` : '-';
+      document.getElementById('mMagic').textContent = dp.magic != null ? `${Math.round(dp.magic * 100)}%` : '-';
+      document.getElementById('mSkill').textContent = g.skill_order || '-';
+      document.getElementById('splashCaption').textContent = `当前英雄 · ${g.hero_name}`;
 
-      const compHtml = (ins.comp_impacts || []).map(c => {
-        const cls = c.avg_delta_pct >= 0 ? 'pos' : 'neg';
-        return `<div class="comp-impact-card"><span>对阵${c.label}</span><b class="${cls}">${c.avg_delta_pct >= 0 ? '+' : ''}${c.avg_delta_pct.toFixed(2)}%</b></div>`;
-      }).join('');
+      const link = document.getElementById('heroInsightLink');
+      link.href = g.insight_url || '#';
+      link.style.display = g.insight_url ? 'inline' : 'none';
 
-      const augsHtml = (ins.top_augments || []).map(a => {
-        const mPct = (a.matchup_delta * 100).toFixed(2);
-        const sPct = (a.stage_shift * 100).toFixed(2);
-        const mCls = a.matchup_delta >= 0 ? 'pos' : 'neg';
-        const hwStr = a.hero_win_rate != null ? `${(a.hero_win_rate * 100).toFixed(1)}%` : '-';
-        const hwCls = (a.hero_win_rate || 0) >= 0.5 ? 'pos' : 'neg';
-        return `
-          <div class="aug-mini-card rarity-${a.rarity}">
-            <div class="aug-mini-top">
-              <span>${a.augment_name}</span>
-              <span class="${mCls}">${a.matchup_delta >= 0 ? '+' : ''}${mPct}%</span>
-            </div>
-            <div style="color:var(--muted);margin-top:3px;display:flex;justify-content:space-between;gap:4px;">
-              <span>${a.rarity} · T${a.tier}</span>
-              <span>选取胜率 <b class="${hwCls}">${hwStr}</b></span>
-              <span>阶段 ${a.stage_shift >= 0 ? '+' : ''}${sPct}%</span>
-            </div>
-          </div>`;
-      }).join('');
-
-      box.innerHTML = `
-        <div class="pregame-panel">
-          ${benchHtml}
-          <div class="panel" style="padding:8px 10px;">
-            <div class="pregame-sec-title">
-              <span>对局前胜率影响因素 · ${ins.hero_name} (${wrStr} · ${rankStr})</span>
-              <span style="color:var(--muted);font-weight:400;">${dmgStr}</span>
-            </div>
-            <div class="comp-impact-row" style="margin-bottom:8px;">${compHtml}</div>
-            <div style="font-size:11px;color:var(--muted);margin-bottom:5px;">当前阶段 & 阵容下胜率提升最高海克斯 Top 6：</div>
-            <div class="aug-mini-grid">${augsHtml}</div>
-          </div>
-        </div>`;
+      const img = document.getElementById('heroSplashImg');
+      if (g.hero_id) {
+        const nextSrc = `/api/icon/splash/${g.hero_id}`;
+        if (img.dataset.heroId !== String(g.hero_id)) {
+          img.dataset.heroId = String(g.hero_id);
+          img.style.display = 'block';
+          img.src = nextSrc;
+        }
+      }
     }
 
     function renderCards(recs, picked) {
       const box = document.getElementById('cardsContainer');
-      if (!recs.length) return;
-      box.innerHTML = recs.map(r => {
+      box.innerHTML = `<div class="cards-grid">` + recs.map(r => {
         const shiftPct = (r.stage_shift * 100).toFixed(2);
         const matchPct = (r.matchup_delta * 100).toFixed(2);
-        const shiftCls = r.stage_shift >= 0 ? 'pos' : 'neg';
-        const matchCls = r.matchup_delta >= 0 ? 'pos' : 'neg';
-        const isPicked = picked.includes(r.augment_name);
         const hwStr = r.hero_win_rate != null ? `${(r.hero_win_rate * 100).toFixed(1)}%` : '-';
-        const hwCls = (r.hero_win_rate || 0) >= 0.5 ? 'pos' : 'neg';
-        const link = r.insight_url ? `<a class="link-btn" target="_blank" href="${r.insight_url}">百科 ↗</a>` : '';
+        const isPicked = picked.includes(r.augment_name);
         return `
           <div class="aug-card rarity-${r.rarity} ${r.is_best ? 'best' : ''}">
-            <div class="tier-badge tier-${r.tier}">T${r.tier}</div>
-            <div class="aug-body">
-              <div class="aug-top">
-                <div class="aug-name-wrap">
-                  ${r.is_best ? '<span class="best-badge">★ 推荐首选</span>' : ''}
-                  <span class="aug-name">${r.augment_name}</span>
+            <div class="aug-top">
+              <div>
+                <div style="display:flex;gap:4px;margin-bottom:4px;">
+                  ${r.is_best ? '<span class="tag best-tag">★ 推荐首选</span>' : ''}
+                  <span class="tag">T${r.tier}</span>
+                  <span class="tag">${r.rarity}</span>
                 </div>
-                <div class="aug-score-box">
-                  <button class="pick-btn" onclick="pickAugment('${r.augment_name}')">${isPicked ? '✓ 已选' : '+ 选定'}</button>
-                  ${link}
-                  <span class="aug-score">${r.score.toFixed(1)}</span>
-                </div>
+                <div class="aug-name">${r.augment_name}</div>
               </div>
-              <div class="aug-meta">
-                <span class="tag">${r.rarity}</span>
-                <span>选取胜率 <b class="${hwCls}">${hwStr}</b></span>
-                <span>阶段偏移 <b class="${shiftCls}">${r.stage_shift >= 0 ? '+' : ''}${shiftPct}%</b></span>
-                <span>阵容克制 <b class="${matchCls}">${r.matchup_delta >= 0 ? '+' : ''}${matchPct}%</b></span>
-                ${r.synergy_note ? `<span class="pos">${r.synergy_note}</span>` : ''}
-                <span>OCR ${r.match_confidence.toFixed(0)}%</span>
-              </div>
+              <div class="aug-score">${r.score.toFixed(1)}</div>
+            </div>
+            <div class="aug-meta">
+              <span>选取胜率 <b class="${(r.hero_win_rate || 0) >= 0.5 ? 'pos' : 'neg'}">${hwStr}</b></span>
+              <span>本轮收益 <b class="${r.stage_shift >= 0 ? 'pos' : 'neg'}">${r.stage_shift >= 0 ? '+' : ''}${shiftPct}%</b></span>
+              <span>克制敌方 <b class="${r.matchup_delta >= 0 ? 'pos' : 'neg'}">${r.matchup_delta >= 0 ? '+' : ''}${matchPct}%</b></span>
+            </div>
+            ${r.synergy_note ? `<div style="font-size:11px;color:var(--cyan);font-weight:700;">${r.synergy_note}</div>` : ''}
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:4px;">
+              <button class="btn" style="padding:2px 8px;font-size:10px;" onclick="pickAugment('${r.augment_name}')">${isPicked ? '✓ 已选' : '+ 选定'}</button>
+              ${r.insight_url ? `<a href="${r.insight_url}" target="_blank" style="font-size:10px;color:var(--muted);text-decoration:none;">百科 ↗</a>` : ''}
+            </div>
+          </div>`;
+      }).join('') + `</div>`;
+    }
+
+    function renderPregamePanel(ins, phase) {
+      const box = document.getElementById('cardsContainer');
+      if (!ins) return;
+      const benchHtml = (ins.bench_ranking && ins.bench_ranking.length > 1)
+        ? ins.bench_ranking.map((b, i) => `
+            <div class="bench-chip ${b.is_current ? 'current' : ''}" onclick="updateSetting({hero_name:'${b.hero_name}'})">
+              <span style="color:var(--muted)">#${i + 1}</span>
+              <b>${b.hero_name}</b>
+              <span class="${(b.win_rate || 0) >= 0.5 ? 'pos' : 'neg'}">${b.win_rate != null ? (b.win_rate * 100).toFixed(1) + '%' : '-'}</span>
+            </div>`).join('')
+        : `<span class="sec-sub">${phase === 'ChampSelect' ? '暂未检测到备选池英雄' : '进入选人阶段 (ChampSelect) 后自动同步备选池胜率排行'}</span>`;
+
+      const augsHtml = (ins.top_augments || []).slice(0, 4).map(a => {
+        const hwStr = a.hero_win_rate != null ? `${(a.hero_win_rate * 100).toFixed(1)}%` : '-';
+        return `
+          <div class="aug-mini-card rarity-${a.rarity}">
+            <div class="aug-mini-top"><span>${a.augment_name}</span><span class="${(a.hero_win_rate || 0) >= 0.5 ? 'pos' : 'neg'}">${hwStr}</span></div>
+            <div style="color:var(--muted);margin-top:2px;">${a.rarity} · T${a.tier} · 本轮收益 ${a.stage_shift >= 0 ? '+' : ''}${(a.stage_shift * 100).toFixed(1)}%</div>
+          </div>`;
+      }).join('');
+
+      box.innerHTML = `
+        <div class="split-2">
+          <div class="card">
+            <div class="sec-head"><span>推荐核心海克斯 Top 4</span><span class="sec-sub">更多见「02 数据」</span></div>
+            <div class="aug-mini-grid">${augsHtml}</div>
+          </div>
+          <div class="card">
+            <div class="sec-head"><span>选人备选英雄池</span><span class="sec-sub">点击可预览</span></div>
+            <div class="bench-strip">${benchHtml}</div>
+          </div>
+        </div>`;
+    }
+
+    function renderDataTab(ins) {
+      if (!ins) return;
+      document.getElementById('dataHeroLabel').textContent = `${ins.hero_name} · 全英雄第 ${ins.win_rate_rank || '-'} 名`;
+      document.getElementById('dataCompRow').innerHTML = (ins.comp_impacts || []).map(c =>
+        `<div class="comp-box"><span>对阵${c.label}</span><b class="${c.avg_delta_pct >= 0 ? 'pos' : 'neg'}">${c.avg_delta_pct >= 0 ? '+' : ''}${c.avg_delta_pct.toFixed(2)}%</b></div>`
+      ).join('');
+      document.getElementById('dataTopAugs').innerHTML = (ins.top_augments || []).map(a => {
+        const hwStr = a.hero_win_rate != null ? `${(a.hero_win_rate * 100).toFixed(1)}%` : '-';
+        return `
+          <div class="aug-mini-card rarity-${a.rarity}">
+            <div class="aug-mini-top"><span>${a.augment_name}</span><span class="${(a.hero_win_rate || 0) >= 0.5 ? 'pos' : 'neg'}">胜率 ${hwStr}</span></div>
+            <div style="color:var(--muted);margin-top:3px;display:flex;justify-content:space-between;">
+              <span>${a.rarity} · T${a.tier}</span>
+              <span>克制 ${a.matchup_delta >= 0 ? '+' : ''}${(a.matchup_delta * 100).toFixed(2)}%</span>
             </div>
           </div>`;
       }).join('');
@@ -651,115 +1042,74 @@
 
     function renderHeroGuide(g) {
       if (!g) return;
-      document.getElementById('heroTitle').textContent = g.hero_name;
-      document.getElementById('heroWr').textContent = g.win_rate != null ? `胜率 ${(g.win_rate * 100).toFixed(1)}%` : '胜率 -';
-      document.getElementById('heroPr').textContent = g.pick_rate != null ? `选取 ${(g.pick_rate * 100).toFixed(1)}%` : '选取 -';
-      const link = document.getElementById('heroInsightLink');
-      link.href = g.insight_url || '#';
-      link.style.display = g.insight_url ? 'inline-block' : 'none';
-
       const renderItemChip = (i) => {
-        const iconHtml = i.id ? `<img src="/api/icon/item/${i.id}" alt="" style="width:16px;height:16px;border-radius:3px;vertical-align:middle;margin-right:4px;" onerror="this.style.display='none'"/>` : '';
-        return `<span class="item-chip">${iconHtml}${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`;
+        const icon = i.id ? `<img src="/api/icon/item/${i.id}" alt="" style="width:16px;height:16px;border-radius:3px;" onerror="this.style.display='none'"/>` : '';
+        return `<span class="item-chip">${icon}${i.name}<span class="item-price">${i.price ? i.price + 'g' : ''}</span></span>`;
       };
-      document.getElementById('starterRow').innerHTML = `<span style="color:var(--muted)">出门:</span>` +
-        (g.starter_items || []).map(renderItemChip).join('');
-      const totalStr = g.core_total_gold ? ` <span style="color:var(--gold);margin-left:4px">(总价 ${g.core_total_gold.toLocaleString()}g)</span>` : '';
-      document.getElementById('coreRow').innerHTML = `<span style="color:var(--muted)">核心:</span>` +
-        (g.core_items || []).map(renderItemChip).join('<span style="color:var(--gold)">→</span>') + totalStr;
-
-      document.getElementById('skillOrderText').textContent = `加点推荐：主副 ${g.skill_order}`;
-      const seq = (g.skill_seq || '').split('');
-      document.getElementById('skillSeqGrid').innerHTML = seq.map(ch => `<div class="skill-cell sk-${ch}">${ch}</div>`).join('');
+      document.getElementById('starterRow').innerHTML = `<span style="color:var(--muted)">出门:</span>` + (g.starter_items || []).map(renderItemChip).join('');
+      const totalStr = g.core_total_gold ? `<span class="sec-sub" style="margin-left:4px;">总价 ${g.core_total_gold.toLocaleString()}g</span>` : '';
+      document.getElementById('coreRow').innerHTML = `<span style="color:var(--muted)">核心:</span>` + (g.core_items || []).map(renderItemChip).join('<span style="color:var(--muted)">→</span>') + totalStr;
+      document.getElementById('skillOrderText').textContent = `主副加点：${g.skill_order}`;
+      document.getElementById('skillSeqGrid').innerHTML = (g.skill_seq || '').split('').map(ch => `<div class="skill-cell sk-${ch}">${ch}</div>`).join('');
     }
 
-    function toggleMini() {
-      isMini = !isMini;
-      document.body.classList.toggle('mini', isMini);
-      document.getElementById('miniBtn').textContent = isMini ? '展开' : '收起';
-      if (window.pywebview && window.pywebview.api) window.pywebview.api.set_mini(isMini);
-      if (currentState) renderState(currentState);
-    }
-
-    function setPopupState(expand) {
-      isMini = !expand;
-      document.body.classList.toggle('mini', isMini);
-      document.getElementById('miniBtn').textContent = isMini ? '展开' : '收起';
-      if (currentState) renderState(currentState);
-    }
-
-    function closeApp() {
-      if (window.pywebview && window.pywebview.api) window.pywebview.api.close_app();
-      else window.close();
-    }
-
-    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
-    function openBenchmarkModal() {
-      document.getElementById('benchTitle').textContent = `${currentState ? currentState.hero_name : ''} · 全服表现分位`;
-      document.getElementById('benchModal').classList.add('open');
-      calcBenchmark();
-    }
-    async function openDiagModal() {
-      document.getElementById('diagModal').classList.add('open');
-      const res = await fetch('/api/diagnostics');
-      document.getElementById('diagBox').textContent = JSON.stringify(await res.json(), null, 2);
-    }
-    function openScoutModal() {
-      document.getElementById('scoutModal').classList.add('open');
-      loadScoutData();
-    }
     async function loadScoutData() {
       const st = document.getElementById('scoutStatus');
       const body = document.getElementById('scoutBody');
-      st.textContent = '正在通过 LCU 拉取全员近 10 场战绩与段位...';
+      const premadeBody = document.getElementById('premadeBody');
+      st.textContent = '正在拉取全员近 10 场战绩、段位与开黑车队...';
       try {
         const res = await fetch('/api/scout');
         const d = await res.json();
         st.textContent = d.message || (d.ok ? '查询完成' : '查询失败');
-        const renderGroup = (title, avgMmr, list) => {
-          if (!list || !list.length) return '';
+        const renderCol = (title, avg, list) => {
+          if (!list || !list.length) return `<div class="card"><div class="sec-head"><span>${title}</span></div><div class="empty-state">暂无数据</div></div>`;
           return `
-            <div class="scout-sec">
-              <div class="scout-sec-head">
-                <span>${title} (${list.length}人)</span>
-                <span style="color:var(--cyan)">预估均分: ${avgMmr}</span>
-              </div>
+            <div class="card">
+              <div class="sec-head"><span>${title} (${list.length}人)</span><span class="pos">预估均分 ${avg}</span></div>
               ${list.map(p => {
-                const wrStr = p.win_rate != null ? `${(p.win_rate * 100).toFixed(0)}% (${p.wins}胜${p.losses}负)` : '无记录';
-                const wrCls = (p.win_rate || 0) >= 0.55 ? 'pos' : ((p.win_rate || 0.5) < 0.45 ? 'neg' : '');
-                const strCls = p.strength_tag === '大腿' ? 'str-carry' : (p.strength_tag === '上等马' ? 'str-good' : (p.strength_tag === '下等马' ? 'str-bad' : ''));
+                const wrStr = p.win_rate != null ? `${(p.win_rate * 100).toFixed(0)}% (${p.wins}胜${p.losses}负)` : '无战绩';
                 const premade = p.premade_group ? `<span class="premade-badge">${p.premade_group}</span>` : '';
-                const streak = p.streak_text ? `<span class="tag ${p.streak_text.includes('胜') ? 'pos' : 'neg'}">${p.streak_text}</span>` : '';
+                const streak = p.streak_text ? `<span class="tag">${p.streak_text}</span>` : '';
                 return `
                   <div class="scout-row ${p.is_local ? 'local' : ''}">
-                    <div style="min-width:0;">
-                      <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <div>
+                      <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                         <b>${p.is_local ? '★ ' : ''}${p.hero_name}</b>
                         <span style="color:var(--muted)">${p.summoner_name}</span>
                         ${premade}
-                        <span class="${strCls}">${p.strength_tag}</span>
+                        <span class="tag">${p.strength_tag}</span>
                       </div>
-                      <div style="color:var(--muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;">
-                        <span>近${p.games_checked}场 <b class="${wrCls}">${wrStr}</b></span>
-                        <span>KDA ${p.kda_text} (${p.avg_kda})</span>
-                        ${streak}
-                      </div>
+                      <div style="color:var(--muted);margin-top:2px;">近${p.games_checked}场 <b>${wrStr}</b> · KDA ${p.kda_text} ${streak}</div>
                     </div>
-                    <div style="text-align:right;flex-shrink:0;">
-                      <div class="mmr-badge">分 ${p.estimated_mmr}</div>
-                      <div style="color:var(--muted);font-size:10px;margin-top:2px;">${p.rank_label}</div>
+                    <div style="text-align:right;">
+                      <div class="mmr-pill">${p.estimated_mmr}</div>
+                      <div style="font-size:10px;color:var(--muted)">${p.rank_label}</div>
                     </div>
                   </div>`;
               }).join('')}
             </div>`;
         };
-        body.innerHTML = renderGroup('我方阵容', d.ally_avg_mmr || 0, d.allies)
-          + renderGroup('敌方阵容', d.enemy_avg_mmr || 0, d.enemies)
-          || `<div class="empty-state">${d.message || '暂无对局玩家数据'}</div>`;
+        body.innerHTML = `<div class="scout-grid">${renderCol('我方阵容', d.ally_avg_mmr || 0, d.allies)}${renderCol('敌方阵容', d.enemy_avg_mmr || 0, d.enemies)}</div>`;
+
+        // Premade dedicated tab
+        const allPlayers = [...(d.allies || []), ...(d.enemies || [])].filter(p => p.premade_group);
+        if (allPlayers.length) {
+          premadeBody.innerHTML = `<div class="card"><div class="sec-head"><span>检测到的开黑车队</span><span class="sec-sub">共 ${allPlayers.length} 名组队玩家</span></div>` +
+            allPlayers.map(p => `<div class="scout-row"><div><b>${p.side === 'ally' ? '[我方]' : '[敌方]'} ${p.hero_name} · ${p.summoner_name}</b> <span class="premade-badge">${p.premade_group}</span></div><div class="mmr-pill">隐藏分 ${p.estimated_mmr}</div></div>`).join('') + `</div>`;
+        } else {
+          premadeBody.innerHTML = `<div class="empty-state">当前未检测到同阵营开黑车队（或未进入选人/对局）</div>`;
+        }
       } catch (e) {
         st.textContent = '查询失败: ' + e;
       }
     }
+
+    async function loadDiagnostics() {
+      const res = await fetch('/api/diagnostics');
+      document.getElementById('diagBox').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+
     async function calcBenchmark() {
       const res = await fetch('/api/benchmark', {
         method: 'POST',
@@ -774,32 +1124,194 @@
       });
       const d = await res.json();
       const el = document.getElementById('benchResult');
-      if (d.error) { el.innerHTML = `<div style="color:var(--red);font-size:12px">${d.error}</div>`; return; }
+      if (d.error) { el.innerHTML = `<div class="neg" style="font-size:12px">${d.error}</div>`; return; }
       const bars = [
         ['分均输出', d.dmg_per_min, d.dmg_percentile],
         ['分均承伤', d.taken_per_min, d.taken_percentile],
         ['分均治疗', d.heal_per_min, d.heal_percentile],
       ];
-      el.innerHTML = `<div style="font-size:11px;color:var(--muted);margin-bottom:6px">全服样本: ${d.games.toLocaleString()} 场</div>` +
+      el.innerHTML = `<div class="sec-sub" style="margin-bottom:6px">全服样本: ${d.games.toLocaleString()} 场</div>` +
         bars.map(([lbl, val, pct]) => `
           <div class="bar-wrap">
-            <div class="bar-head"><span>${lbl}: <b>${val}</b></span><span style="color:var(--green)">超越 ${pct ?? '-'}% 玩家</span></div>
+            <div class="bar-head"><span>${lbl}: <b>${val}</b></span><span class="pos">超越 ${pct ?? '-'}% 玩家</span></div>
             <div class="bar-track"><div class="bar-fill" style="width:${pct || 0}%"></div></div>
           </div>`).join('');
     }
 
-    fetchState();
-    function startEventStream() {
-      if (!window.EventSource) {
-        setInterval(fetchState, 1200);
+    let catalogData = null;
+    let catalogView = 'heroes';
+    let myHistoryData = null;
+
+    function switchCatalogView(view) {
+      catalogView = view;
+      document.getElementById('catHeroBtn').classList.toggle('active', view === 'heroes');
+      document.getElementById('catAugBtn').classList.toggle('active', view === 'augments');
+      document.getElementById('catRarityFilter').style.display = view === 'augments' ? 'inline-block' : 'none';
+      renderCatalogTable();
+    }
+
+    async function loadCatalog() {
+      try {
+        const res = await fetch('/api/catalog');
+        catalogData = await res.json();
+        document.getElementById('catalogMeta').textContent = `版本 v${catalogData.patch} · ${catalogData.hero_count} 英雄 / ${catalogData.augment_count} 海克斯`;
+        renderCatalogTable();
+      } catch (e) {}
+    }
+
+    async function reloadLiveData() {
+      document.getElementById('catalogMeta').textContent = '正在实时刷新数据包...';
+      try {
+        const res = await fetch('/api/reload_data', {method: 'POST'});
+        catalogData = await res.json();
+        document.getElementById('catalogMeta').textContent = `已刷新 v${catalogData.patch} · ${catalogData.hero_count} 英雄 / ${catalogData.augment_count} 海克斯`;
+        renderCatalogTable();
+        fetchState();
+      } catch (e) {
+        document.getElementById('catalogMeta').textContent = '刷新失败';
+      }
+    }
+
+    function renderCatalogTable() {
+      const wrap = document.getElementById('catalogTableWrap');
+      if (!catalogData) return;
+      const q = (document.getElementById('catSearch').value || '').trim().toLowerCase();
+      if (catalogView === 'heroes') {
+        const rows = (catalogData.heroes || []).filter(h => !q || h.hero_name.toLowerCase().includes(q));
+        wrap.innerHTML = `<table class="hex-table"><thead><tr><th>排名</th><th>英雄</th><th>胜率</th><th>选取率</th><th>操作</th></tr></thead><tbody>` +
+          rows.map(h => `<tr>
+            <td style="color:var(--muted)">#${h.rank}</td>
+            <td>${h.hero_id ? `<img class="champ-icon-sm" src="/api/icon/champ/${h.hero_id}" onerror="this.style.display='none'"/>` : ''}<b>${h.hero_name}</b></td>
+            <td class="${(h.win_rate || 0) >= 50 ? 'pos' : 'neg'}">${h.win_rate != null ? h.win_rate.toFixed(2) + '%' : '-'}</td>
+            <td>${h.pick_rate != null ? h.pick_rate.toFixed(2) + '%' : '-'}</td>
+            <td><button class="btn" style="padding:2px 7px;font-size:10px;" onclick="updateSetting({hero_name:'${h.hero_name}'}); switchTab('rec', '推荐');">查看出装</button></td>
+          </tr>`).join('') + `</tbody></table>`;
+      } else {
+        const rarity = document.getElementById('catRarityFilter').value;
+        const rows = (catalogData.augments || []).filter(a => (!q || a.augment_name.toLowerCase().includes(q)) && (rarity === 'all' || a.rarity === rarity));
+        const fmt = v => `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : ''}${v.toFixed(2)}%</span>`;
+        wrap.innerHTML = `<table class="hex-table"><thead><tr><th>海克斯名称</th><th>稀有度</th><th>强度</th><th title="第1次选海克斯时的额外胜率变化">第1轮收益</th><th title="第2次选海克斯时的额外胜率变化">第2轮收益</th><th title="第3次选海克斯时的额外胜率变化">第3轮收益</th><th title="第4次选海克斯时的额外胜率变化">第4轮收益</th></tr></thead><tbody>` +
+          rows.map(a => `<tr>
+            <td><b>${a.augment_name}</b> ${a.insight_url ? `<a href="${a.insight_url}" target="_blank" style="font-size:10px;color:var(--cyan);text-decoration:none;">↗</a>` : ''}</td>
+            <td><span class="tag">${a.rarity}</span></td>
+            <td><b>T${a.tier}</b></td>
+            <td>${fmt(a.s1)}</td><td>${fmt(a.s2)}</td><td>${fmt(a.s3)}</td><td>${fmt(a.s4)}</td>
+          </tr>`).join('') + `</tbody></table>`;
+      }
+    }
+
+    async function loadMyHistory() {
+      document.getElementById('histSummonerSub').textContent = '正在拉取本人近 30 场海克斯大乱斗战绩...';
+      try {
+        const res = await fetch('/api/my_history');
+        const d = await res.json();
+        if (!d.ok) {
+          document.getElementById('histSummonerSub').textContent = d.message || '拉取失败';
+          document.getElementById('histMatchList').innerHTML = `<div class="empty-state">${d.message || '请先启动英雄联盟客户端'}</div>`;
+          return;
+        }
+        myHistoryData = d;
+        const patch = currentState ? currentState.patch : '-';
+        document.getElementById('histSummonerSub').textContent = `${d.summoner_name} · 近 ${d.games} 场 · Patch ${patch}`;
+        document.getElementById('histAvgScore').textContent = d.avg_score.toFixed(1);
+        document.getElementById('histWL').textContent = `${d.wins} / ${d.losses}`;
+        document.getElementById('histWR').textContent = `${d.win_rate}%`;
+        document.getElementById('histKDA').textContent = d.avg_kda.toFixed(2);
+        document.getElementById('histMMR').textContent = d.estimated_mmr;
+        document.getElementById('histRank').textContent = d.rank_label;
+        document.getElementById('sideKDA').textContent = d.avg_kda.toFixed(2);
+        document.getElementById('sideWR').textContent = `${d.win_rate}%`;
+        document.getElementById('sideDmg').textContent = (d.avg_damage / 1000).toFixed(1) + 'k';
+        document.getElementById('sideTaken').textContent = (d.avg_taken / 1000).toFixed(1) + 'k';
+        document.getElementById('sideGold').textContent = (d.avg_gold / 1000).toFixed(1) + 'k';
+        document.getElementById('sideCS').textContent = d.cs_per_min;
+
+        document.getElementById('histTopHeroes').innerHTML = (d.top_heroes || []).map(h => `
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:5px;">
+              <img class="champ-icon-sm" src="/api/icon/champ/${h.hero_id}" onerror="this.style.display='none'"/>
+              <div><b>${h.hero_name}</b><div style="font-size:10px;color:var(--muted)">${h.games}场 · ${h.wins}胜${h.losses}负</div></div>
+            </div>
+            <div style="text-align:right;">
+              <div class="${h.win_rate >= 50 ? 'pos' : 'neg'}">${h.win_rate}%</div>
+              <div style="font-size:10px;color:var(--muted)">KDA ${h.kda}</div>
+            </div>
+          </div>`).join('') || `<span class="sec-sub">暂无记录</span>`;
+
+        const sel = document.getElementById('histHeroFilter');
+        const names = [...new Set((d.matches || []).map(m => m.hero_name))];
+        sel.innerHTML = `<option value="all">全部 (${d.games})</option>` + names.map(n => `<option value="${n}">${n}</option>`).join('');
+        renderHistoryList();
+      } catch (e) {
+        document.getElementById('histSummonerSub').textContent = '拉取战绩异常: ' + e;
+      }
+    }
+
+    function renderHistoryList() {
+      if (!myHistoryData) return;
+      const heroF = document.getElementById('histHeroFilter').value;
+      const aramOnly = document.getElementById('histAramOnly').checked;
+      let list = myHistoryData.matches || [];
+      if (aramOnly) list = list.filter(m => m.is_aram);
+      if (heroF !== 'all') list = list.filter(m => m.hero_name === heroF);
+      document.getElementById('histCountSub').textContent = `显示 ${list.length} 场`;
+      const box = document.getElementById('histMatchList');
+      if (!list.length) {
+        box.innerHTML = `<div class="empty-state">该筛选条件下暂无对局记录</div>`;
         return;
       }
+      box.innerHTML = list.map(m => `
+        <div class="match-row">
+          <div class="match-hero-cell">
+            <img class="champ-icon" src="/api/icon/champ/${m.hero_id}" onerror="this.style.display='none'"/>
+            <div>
+              <div><b>${m.hero_name}</b> <span class="${m.won ? 'pos' : 'neg'}" style="margin-left:3px;">${m.won ? '胜' : '负'}</span> <span class="sec-sub" style="margin-left:4px;">${m.date_str} · ${m.duration_str}</span></div>
+              <div class="sec-sub">${m.mode_label}</div>
+            </div>
+          </div>
+          <div><b>${m.kda_text}</b></div>
+          <div class="match-score">${m.score.toFixed(1)}</div>
+          <div>${(m.damage / 1000).toFixed(1)}k</div>
+          <div>${(m.taken / 1000).toFixed(1)}k</div>
+          <div>${(m.gold / 1000).toFixed(1)}k</div>
+          <div class="match-items">${(m.items || []).map(id => `<img class="match-item-img" src="/api/icon/item/${id}" onerror="this.style.display='none'"/>`).join('')}</div>
+        </div>`).join('');
+    }
+
+    function toggleMini() {
+      isMini = !isMini;
+      document.body.classList.toggle('mini', isMini);
+      document.getElementById('miniBtn').textContent = isMini ? '◰' : '◳';
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.set_mini(isMini);
+      if (currentState) renderState(currentState);
+    }
+
+    function minimizeApp() {
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.minimize_app();
+    }
+
+    function toggleMaximize() {
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.toggle_maximize();
+    }
+
+    function setPopupState(expand) {
+      isMini = !expand;
+      document.body.classList.toggle('mini', isMini);
+      document.getElementById('miniBtn').textContent = isMini ? '◰' : '◳';
+      if (currentState) renderState(currentState);
+    }
+
+    function closeApp() {
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.close_app();
+      else window.close();
+    }
+
+    fetchState();
+    function startEventStream() {
+      if (!window.EventSource) { setInterval(fetchState, 1200); return; }
       const es = new EventSource('/api/events');
       es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          renderState(data);
-        } catch (e) {}
+        try { renderState(JSON.parse(ev.data)); } catch (e) {}
       };
       es.onerror = () => {
         es.close();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 import time
 from typing import Any
 
@@ -377,4 +378,170 @@ def scout_current_lobby(hero_id_to_name: dict[str, str] | None = None) -> dict[s
         "enemy_avg_mmr": enemy_avg_mmr,
         "allies": allies,
         "enemies": enemies,
+    }
+
+
+def _score_single_match(won: bool, k: int, d: int, a: int, dmg: int, duration_min: float) -> float:
+    kda = (k + a) / max(1, d)
+    dpm = dmg / max(1.0, duration_min)
+    raw = 42.0 + (12.0 if won else -4.0) + min(26.0, kda * 5.2) + min(20.0, dpm / 160.0)
+    return round(max(15.0, min(99.5, raw)), 1)
+
+
+def fetch_my_match_history(hero_id_to_name: dict[str, str] | None = None, limit: int = 30) -> dict[str, Any]:
+    """Fetch local summoner's recent ARAM / Hextech ARAM match history via LCU."""
+    creds = discover_lcu_credentials()
+    if creds is None:
+        return {"ok": False, "message": "未检测到运行中的《英雄联盟》客户端", "matches": []}
+
+    try:
+        me = _lcu_request(creds, "GET", "/lol-summoner/v1/current-summoner", timeout=1.0) or {}
+    except Exception as exc:
+        return {"ok": False, "message": f"获取召唤师信息失败: {exc}", "matches": []}
+
+    puuid = str(me.get("puuid") or "")
+    gname = str(me.get("gameName") or me.get("displayName") or "召唤师")
+    tag = str(me.get("tagLine") or "")
+    summoner_label = f"{gname}#{tag}" if tag else gname
+    if not puuid:
+        return {"ok": False, "message": "未能获取当前召唤师 PUUID", "matches": []}
+
+    tier, division = "NONE", ""
+    try:
+        ranked = _lcu_request(creds, "GET", f"/lol-ranked/v1/ranked-stats/{puuid}", timeout=1.0) or {}
+        qmap = ranked.get("queueMap") or {}
+        solo = qmap.get("RANKED_SOLO_5x5") or {}
+        flex = qmap.get("RANKED_FLEX_SR") or {}
+        chosen = solo if solo.get("tier") and solo.get("tier") != "NONE" else flex
+        tier = str(chosen.get("tier") or "NONE")
+        division = str(chosen.get("division") or "")
+    except Exception:
+        pass
+
+    try:
+        mh = _lcu_request(
+            creds,
+            "GET",
+            f"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex={max(9, limit - 1)}",
+            timeout=2.0,
+        ) or {}
+        games = (mh.get("games") or {}).get("games") or []
+    except Exception as exc:
+        return {"ok": False, "message": f"拉取历史战绩失败: {exc}", "matches": []}
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    matches: list[dict[str, Any]] = []
+    hero_stats: dict[str, dict[str, Any]] = {}
+    total_k = total_d = total_a = total_dmg = total_taken = total_gold = 0
+    total_cs = 0.0
+    total_min = 0.0
+    wins = losses = 0
+
+    for g in games:
+        qid = int(g.get("queueId") or 0)
+        gmode = str(g.get("gameMode") or "")
+        # Prioritize ARAM / Hextech ARAM (450=ARAM, 2400/1700/KIWI=Hextech/Arena/Special ARAM)
+        is_aram = qid in (450, 2400, 920) or "ARAM" in gmode.upper() or "KIWI" in gmode.upper()
+        parts = g.get("participants") or []
+        if not parts:
+            continue
+        p0 = parts[0]
+        stats = p0.get("stats") or {}
+        cid = str(p0.get("championId") or "")
+        hname = (hero_id_to_name.get(cid) if hero_id_to_name else None) or f"英雄#{cid}"
+        dur_sec = int(g.get("gameDuration") or 0)
+        dur_min = max(1.0, dur_sec / 60.0)
+        dur_str = f"{dur_sec // 60}:{dur_sec % 60:02d}"
+
+        created_ms = int(g.get("gameCreation") or 0)
+        if created_ms > 0:
+            dt = datetime.fromtimestamp(created_ms / 1000.0)
+            date_str = "今天" if dt.strftime("%Y-%m-%d") == today_str else dt.strftime("%m-%d")
+        else:
+            date_str = "-"
+
+        won = bool(stats.get("win", False))
+        k = int(stats.get("kills") or 0)
+        d = int(stats.get("deaths") or 0)
+        a = int(stats.get("assists") or 0)
+        dmg = int(stats.get("totalDamageDealtToChampions") or 0)
+        taken = int(stats.get("totalDamageTaken") or 0)
+        gold = int(stats.get("goldEarned") or 0)
+        cs = int(stats.get("totalMinionsKilled") or 0) + int(stats.get("neutralMinionsKilled") or 0)
+        items = [int(stats.get(f"item{i}") or 0) for i in range(6) if int(stats.get(f"item{i}") or 0) > 0]
+        score = _score_single_match(won, k, d, a, dmg, dur_min)
+
+        mode_label = "海克斯大乱斗" if qid == 2400 or "KIWI" in gmode.upper() else ("极地大乱斗" if is_aram else gmode or f"模式{qid}")
+
+        matches.append({
+            "game_id": g.get("gameId"),
+            "hero_id": cid,
+            "hero_name": hname,
+            "won": won,
+            "is_aram": is_aram,
+            "mode_label": mode_label,
+            "date_str": date_str,
+            "duration_str": dur_str,
+            "kills": k,
+            "deaths": d,
+            "assists": a,
+            "kda_text": f"{k} / {d} / {a}",
+            "score": score,
+            "damage": dmg,
+            "taken": taken,
+            "gold": gold,
+            "items": items,
+        })
+
+        if won:
+            wins += 1
+        else:
+            losses += 1
+        total_k += k
+        total_d += d
+        total_a += a
+        total_dmg += dmg
+        total_taken += taken
+        total_gold += gold
+        total_cs += cs
+        total_min += dur_min
+
+        hs = hero_stats.setdefault(hname, {"hero_name": hname, "hero_id": cid, "games": 0, "wins": 0, "k": 0, "d": 0, "a": 0})
+        hs["games"] += 1
+        if won:
+            hs["wins"] += 1
+        hs["k"] += k
+        hs["d"] += d
+        hs["a"] += a
+
+    # If user has ARAM matches, default to showing ARAM matches first (still keeping all available)
+    n = len(matches)
+    win_rate = round(wins / n, 4) if n else None
+    avg_kda = round((total_k + total_a) / max(1, total_d), 2) if n else 0.0
+    avg_score = round(sum(m["score"] for m in matches) / n, 1) if n else 0.0
+    mmr, rank_label, _ = estimate_hidden_mmr(tier, division, win_rate, avg_kda, n)
+
+    top_heroes = sorted(hero_stats.values(), key=lambda x: (x["games"], x["wins"]), reverse=True)[:8]
+    for h in top_heroes:
+        h["losses"] = h["games"] - h["wins"]
+        h["win_rate"] = round(h["wins"] / h["games"] * 100.0, 0)
+        h["kda"] = round((h["k"] + h["a"]) / max(1, h["d"]), 2)
+
+    return {
+        "ok": True,
+        "summoner_name": summoner_label,
+        "rank_label": rank_label,
+        "estimated_mmr": mmr,
+        "games": n,
+        "wins": wins,
+        "losses": losses,
+        "win_rate": round(win_rate * 100.0, 1) if win_rate is not None else 0.0,
+        "avg_kda": avg_kda,
+        "avg_score": avg_score,
+        "avg_damage": int(total_dmg / n) if n else 0,
+        "avg_taken": int(total_taken / n) if n else 0,
+        "avg_gold": int(total_gold / n) if n else 0,
+        "cs_per_min": round(total_cs / max(1.0, total_min), 2) if n else 0.0,
+        "top_heroes": top_heroes,
+        "matches": matches,
     }

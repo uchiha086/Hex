@@ -16,8 +16,8 @@ from ocr_engine import capture_game_or_fullscreen
 from web_server import STATE, start_background_server, stop_background_watcher
 
 
-FULL_WIDTH = 580
-FULL_HEIGHT = 760
+FULL_WIDTH = 980
+FULL_HEIGHT = 640
 MINI_WIDTH = 280
 MINI_HEIGHT = 42
 
@@ -36,6 +36,7 @@ class DesktopBridge:
     def __init__(self) -> None:
         self._window: webview.Window | None = None
         self._is_mini = False
+        self._is_maximized = False
         self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 
     def _enqueue(self, action: str, payload: object = None) -> None:
@@ -43,6 +44,12 @@ class DesktopBridge:
 
     def set_mini(self, mini: bool) -> None:
         self._enqueue("set_mini", bool(mini))
+
+    def minimize_app(self) -> None:
+        self._enqueue("minimize", None)
+
+    def toggle_maximize(self) -> None:
+        self._enqueue("toggle_maximize", None)
 
     def close_app(self) -> None:
         stop_background_watcher()
@@ -84,6 +91,17 @@ class DesktopBridge:
                         target_expand = self._is_mini
                         self._apply_mini(not target_expand)
                         self._eval_popup_state(target_expand)
+                    elif action == "minimize":
+                        if self._window:
+                            self._window.minimize()
+                    elif action == "toggle_maximize":
+                        if self._window:
+                            if self._is_maximized:
+                                self._window.restore()
+                                self._is_maximized = False
+                            else:
+                                self._window.maximize()
+                                self._is_maximized = True
                     elif action == "close":
                         # Yield briefly so the pending js_api call returns to WebView2 first.
                         time.sleep(0.05)
@@ -160,9 +178,11 @@ def main() -> None:
         f"http://127.0.0.1:{port}/",
         width=FULL_WIDTH,
         height=FULL_HEIGHT,
+        min_size=(680, 480),
         x=50,
         y=50,
         frameless=True,
+        resizable=True,
         on_top=True,
         easy_drag=False,
         js_api=bridge,
@@ -178,6 +198,7 @@ def main() -> None:
     overlay.start()
     STATE.overlay_callback = overlay.update
     STATE.champ_select_overlay_callback = overlay.update_champ_select
+    STATE.scout_popup_callback = overlay.show_scout_popup
     STATE.alpha_callback = overlay.set_alpha
     STATE.popup_callback = on_popup_signal
 
